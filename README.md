@@ -1,4 +1,4 @@
-# bloody
+# Browser Link
 
 Small games for two to four friends who play together in the browser, on phones and computers. Send a link, vote on a game, play a round of a minute or so, and vote again. Nobody can lose. The match runs on [PurrNet Cheetah](https://purrnet.dev/docs/cheetah), and [Three.js](https://threejs.org) draws it.
 
@@ -83,3 +83,7 @@ Rooms open without an account only on the dev server and on PurrNet's temporary 
 | `src/settings.ts` | hosting and the number of players |
 | `src/game/` | written by the build |
 | `devlog/` | the session log: what a page may report, the page's and the server's side, and the timeline |
+
+## License
+
+[MIT](LICENSE)
