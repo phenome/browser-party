@@ -1,5 +1,7 @@
 # Browser Link
 
+**Play it: https://phenome.github.io/browser-link/**
+
 Small games for two to four friends who play together in the browser, on phones and computers. Send a link, vote on a game, play a round of a minute or so, and vote again. Nobody can lose. The match runs on [PurrNet Cheetah](https://purrnet.dev/docs/cheetah), and [Three.js](https://threejs.org) draws it.
 
 ```sh
@@ -55,13 +57,15 @@ Each page has a random id, and pages in a room share its code. The log has no IP
 
 A public tunnel lets strangers report too, so the server takes only small, same-origin reports of known events, limits how many, and never sends the log out. It stops at 20 MB in `logs/` and says so in its console: delete old files and restart it.
 
-## Playing with friends on other networks
+## Publishing
 
-Rooms open without an account only on the dev server and on PurrNet's temporary links. For any other site:
+Rooms open without an account only on the dev server and on PurrNet's temporary links. Anywhere else the build needs a free project on [purrnet.dev](https://purrnet.dev), and must be registered with it. `.env.production` has this project's public key, which is meant to be public.
 
-1. Make a free project on [purrnet.dev](https://purrnet.dev) and put its public key in `.env.local`: `VITE_PURRNET_KEY=pk_pub_...`
-2. Run `bun run build`. It registers the build with the project, and the first time gives a link to sign in. Do this again after each change to `src/sim` or the settings.
-3. Serve `dist/` over HTTPS, which WebGPU and tilting require, with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Without them the match runs on one thread.
+Each push to `main` tests the game, builds it, registers the build and puts it on GitHub Pages: see `.github/workflows/publish.yml`. The registration uses the publisher token from the project's Relay page, in the repository secret `PURR_CONSENSUS_PUBLISHER_TOKEN`. The job stops if the build couldn't be registered, since its rooms wouldn't open. Everyone in a room needs the same build, so a room that is open while a new one is published takes nobody who loads the page afterwards.
+
+To publish a copy of your own, put your project's key in `.env.production`, add the secret, and choose **GitHub Actions** under Settings, Pages.
+
+WebGPU and tilting need HTTPS. The match runs on several threads if the site sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. GitHub Pages can't, so there it runs on one, which is enough for these games.
 
 `HOSTING` in `src/settings.ts` says who runs a room. To play without PurrNet's servers, set it to `"player-hosted"`, run `bunx purr-relay` and put the address it prints in `.env.local` as `VITE_RELAY`. The game then ends when whoever opened the room leaves.
 

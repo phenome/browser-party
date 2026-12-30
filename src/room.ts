@@ -50,7 +50,7 @@ const HOST_LEFT: RoomFailure = { retry: "none", message: "The player who opened 
 const HOST_SILENT: RoomFailure = { retry: "join", message: "The player who opened this room stopped answering. They may have left or lost their connection." };
 const ENDED: RoomFailure = { retry: "none", message: "This room has ended." };
 const BUSY: RoomFailure = { retry: "join", message: "The server that connects players has no space right now, or too many rooms are open from your network. Wait a moment and try again." };
-const NOT_SET_UP: RoomFailure = { retry: "none", message: "This copy of the game isn't set up for playing together. It needs a PurrNet project key: see the README." };
+const NOT_SET_UP: RoomFailure = { retry: "none", message: "This copy of the game isn't set up for playing together. It has to be registered with a PurrNet project: see the README." };
 
 // Cheetah gives most failures the same reason, "failed", and tells them apart only in the message. Its words can change
 // with its version, so tests/unit/room.test.ts has the ones these are for.
@@ -60,7 +60,7 @@ const BY_MESSAGE: readonly (readonly [RegExp, RoomFailure])[] = [
   [/may be full or its match over/i, FULL_OR_OVER], // the relay doesn't say which
   [/match is full|server is full/i, FULL],
   [/relay is full/i, BUSY],
-  [/publish this page|project key|linked project only/i, NOT_SET_UP],
+  [/publish this page|project key|linked project only|isn't registered for Consensus/i, NOT_SET_UP],
   [/^the host .*(stopped answering|didn't answer)/i, HOST_SILENT],
   [/lost the connection|connection to the match's host was lost/i, LOST],
   [/check the (network|internet) connection|relay is unavailable|can't be reached/i, UNREACHABLE],
