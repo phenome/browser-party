@@ -11,9 +11,10 @@ const MOST_PIXELS = 2;
 export interface Stage {
   /** "WebGPU" or "WebGL 2", and the graphics card's name if the browser says it. */
   readonly graphics: string;
-  /** Gets every game ready to draw, which freezes a slow phone for a moment. Do it before entering a room. */
-  prepare(): Promise<void>;
-  round(game: Game, round: Round, players: readonly Holder[], insets: Insets): void;
+  /** Loads a game's drawing and gets it ready, once. Call it as soon as somebody votes for the game. */
+  need(game: Game): void;
+  /** Draws the round, and answers false while the game isn't ready. Throws why if it couldn't be loaded. */
+  round(game: Game, round: Round, players: readonly Holder[], insets: Insets): boolean;
   /** `windows` has each game's place on the page, or nothing if its card has another picture. */
   cards(windows: readonly { game: Game; box: DOMRect }[]): void;
 }
@@ -26,8 +27,22 @@ async function waitForWebGpu(): Promise<void> {
   }
 }
 
+/** How often a game's file is asked for, and the milliseconds in between. */
+const TRIES = 3, PAUSE = 1000;
+
+async function load(game: Game): Promise<View<Round>> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await game.view();
+    } catch (cause) {
+      if (attempt === TRIES) throw new Problem("Couldn't load this game. Check your internet connection, then reload.", cause);
+      await new Promise(resolve => setTimeout(resolve, PAUSE));
+    }
+  }
+}
+
 /** Opens the graphics card, or throws a `Problem`. `onProblem` hears what goes wrong with it later. */
-export async function openStage(canvas: HTMLCanvasElement, games: readonly Game[], onProblem: (problem: Problem) => void): Promise<Stage> {
+export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: Problem) => void): Promise<Stage> {
   let renderer: WebGPURenderer;
   const forceWebGL = new URLSearchParams(location.search).has("webgl"); // to try what a browser without WebGPU gets
   if (!forceWebGL) await waitForWebGpu();
@@ -44,11 +59,22 @@ export async function openStage(canvas: HTMLCanvasElement, games: readonly Game[
   renderer.setClearColor(new Color(NIGHT));
   renderer.autoClear = false;
 
-  const views = new Map<Game, View<Round>>();
-  const viewOf = (game: Game) => {
-    if (!views.has(game)) views.set(game, game.view());
-    return views.get(game)!;
-  };
+  /** A game that was asked for. It has no view while it loads, and `drawn` is whether it was drawn before. */
+  const slots = new Map<Game, { view?: View<Round>; drawn?: boolean; failure?: unknown }>();
+  function need(game: Game): void {
+    if (slots.has(game) && !slots.get(game)!.failure) return;
+    const slot: NonNullable<ReturnType<typeof slots.get>> = {};
+    slots.set(game, slot);
+    void load(game).then(async view => {
+      view.fit(300, 200, NO_INSETS, true);
+      view.show({ round: undefined, players: [], now: 0, seconds: 0 });
+      await renderer.compileAsync(view.scene, view.camera);
+      slot.view = view;
+    }).catch(failure => {
+      console.warn(`${game.name} can't be drawn:`, failure);
+      slot.failure = failure;
+    });
+  }
   const room = backdrop();
   let last = performance.now();
   let width = 0, height = 0;
@@ -76,40 +102,49 @@ export async function openStage(canvas: HTMLCanvasElement, games: readonly Game[
     renderer.setScissorTest(false); // it still has the last window, which may be off the canvas once a phone has turned
     renderer.clear();
   }
+  function behind(now: number): void {
+    clear();
+    room.move(now, width / height);
+    draw(room.scene, room.camera, 0, 0, width, height);
+  }
   const backend = renderer.backend as { isWebGPUBackend?: boolean; device?: { adapterInfo?: GPUAdapterInfo } };
   const card = backend.device?.adapterInfo;
 
   return {
     graphics: [backend.isWebGPUBackend ? "WebGPU" : "WebGL 2", card?.vendor, card?.architecture, card?.description].filter(Boolean).join(" "),
-    async prepare() {
-      size();
-      for (const game of games) {
-        const view = viewOf(game);
-        view.fit(300, 200, NO_INSETS, true);
-        view.show({ round: undefined, players: [], ...time() });
-        await renderer.compileAsync(view.scene, view.camera);
-        draw(view.scene, view.camera, 0, 0, width, height); // the shadows are only made ready by drawing
-        await new Promise(resolve => setTimeout(resolve));
-      }
-      await renderer.compileAsync(room.scene, room.camera);
-    },
+    need,
     round(game, round, players, insets) {
+      const slot = slots.get(game);
+      if (slot?.failure) throw slot.failure;
       size();
-      const view = viewOf(game);
+      const { now, seconds } = time();
+      if (!slot?.view) {
+        behind(now);
+        return false;
+      }
+      const { view } = slot;
       view.fit(width, height, insets, false);
-      view.show({ round, players, ...time() });
+      view.show({ round, players, now, seconds });
       clear();
       draw(view.scene, view.camera, 0, 0, width, height);
+      return slot.drawn = true;
     },
     cards(windows) {
       size();
       const { now, seconds } = time();
-      clear();
-      room.move(now, width / height);
-      draw(room.scene, room.camera, 0, 0, width, height);
+      // Drawing a game for the first time takes a moment, because its shadows are made ready. So that is done here, in one
+      // dot that the backdrop then covers, and not as the round starts.
+      const fresh = [...slots.values()].find(slot => slot.view && !slot.drawn);
+      if (fresh) {
+        draw(fresh.view!.scene, fresh.view!.camera, 0, 0, 1, 1);
+        fresh.drawn = true;
+      }
+      behind(now);
       for (const { game, box } of windows) {
         if (box.bottom <= 0 || box.top >= height || box.width < 1) continue;
-        const view = viewOf(game);
+        if (!slots.has(game)) need(game);
+        const view = slots.get(game)?.view;
+        if (!view) continue;
         view.fit(box.width, box.height, NO_INSETS, true);
         view.show({ round: undefined, players: [], now, seconds });
         draw(view.scene, view.camera, box.left, box.top, box.width, box.height);

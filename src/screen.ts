@@ -255,6 +255,8 @@ export class RoundScreen {
     this.#allow.hidden = !ask;
     this.#level.hidden = !level;
   }
+  /** Says that the game isn't there to see yet. */
+  loading(on: boolean): void { find("#loading").hidden = !on; }
   /** Tells the player for a moment that their job is another one. */
   changed(words: string): void {
     say(this.#changed, words);

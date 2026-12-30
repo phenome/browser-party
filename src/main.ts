@@ -113,9 +113,9 @@ function manageSound(): void {
 async function main(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>("#view")!, panel = document.querySelector("#room")!;
   // First, so that a page that can't draw doesn't take a place in the room.
-  const stage = await openStage(canvas, GAMES, problem => fail(problem, problem.message));
+  const stage = await openStage(canvas, problem => fail(problem, problem.message));
   if (import.meta.env.DEV) log?.graphics(stage.graphics);
-  const [sim] = await Promise.all([loadMatch(canvas), stage.prepare()]);
+  const sim = await loadMatch(canvas);
   if (failed) return;
   if (import.meta.env.DEV) log?.match(sim);
 
@@ -155,6 +155,7 @@ async function main(): Promise<void> {
   function enter(round: Round, game: Game): void {
     shown = round;
     job = 0;
+    stage.need(game);
     panel.remove();
     cards.hide();
     screen.open(game);
@@ -183,6 +184,10 @@ async function main(): Promise<void> {
       seconds: !tie && Party.left > 0 ? Math.ceil(Party.left / TICKS) : undefined,
       tied: tie ? Party.tied : [], lit: tie ? Party.lit : undefined, settled: tie && Party.hops === HOPS, last: Party.game,
     }, game => cardHint(game, hands.tilt.state));
+    for (const { vote } of players) {
+      const game = gameOf(vote);
+      if (game) stage.need(game); // it may be next
+    }
     stage.cards(cards.windows());
   }
 
@@ -219,7 +224,7 @@ async function main(): Promise<void> {
       game: game.name, seconds: round.ticks / TICKS,
       note: once ? `${round.setbacks || "No"} ${round.setbacks === 1 ? once : often}` : "All the pictures found",
     } : undefined);
-    stage.round(game, round, holders, screen.insets());
+    screen.loading(!stage.round(game, round, holders, screen.insets()));
   }
 
   function step(): void {

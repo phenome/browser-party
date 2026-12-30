@@ -29,11 +29,12 @@ However the phone is held as a round starts is level, and **Level** sets it agai
 
 ## The games' code
 
-A game is two files and a line:
+A game is three files and a line:
 
 1. `src/sim/<game>.ts`: its rules. A class under `Round` with a number of its own, which says how many controls there are and moves the one object everybody shares.
-2. `src/games/<game>.ts`: its name, its goal, its controls, and its view, which draws it on its card and in a round.
-3. The line in `src/games/index.ts`.
+2. `src/games/<game>.ts`: its name, its goal and its controls, which every page needs from the start.
+3. `src/games/<game>-view.ts`: its models, and how a round is drawn. A page loads it when somebody votes for the game, so import it only there.
+4. The line in `src/games/index.ts`.
 
 The picture on its card is in `src/art/`, 768 by 512. Without one, or if it doesn't load, the card shows the game itself.
 

@@ -514,6 +514,78 @@ async function webgl(): Promise<void> {
   }
 }
 
+/** The files of games' drawings that the page has loaded. */
+const drawings = (tab: Tab) => tab.page.evaluate(() => performance.getEntriesByType("resource").flatMap(({ name }) => /games\/(\w+)-view\.ts/.exec(name)?.[1] ?? []));
+
+/** Until the cards are there the player sees no game, and one is only loaded once somebody votes for it. */
+async function start(): Promise<void> {
+  const tab = await Tab.open(`${url}?webgl`, GPU, PHONE);
+  try {
+    await tab.page.waitForTimeout(3000); // see webgl()
+    const frames = await tab.watch(async () => {
+      await tab.page.reload();
+      await tab.waitForPanel(/playing alone/);
+      await tab.page.waitForTimeout(500);
+    });
+    assert(frames.length > 3, `only ${frames.length} pictures of the start`);
+    // Above and below the cards everything is dark blue, and each game has something warmer there.
+    const warm = await tab.page.evaluate(all => Promise.all(all.map(async data => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()), { width, height } = image;
+      const copy = new OffscreenCanvas(width, height).getContext("2d")!;
+      copy.drawImage(image, 0, 0);
+      let found = 0;
+      for (const y of [0, Math.floor(height * 0.88)]) {
+        const { data: dots } = copy.getImageData(0, y, width, Math.floor(height * 0.12));
+        for (let i = 0; i < dots.length; i += 4) if (dots[i]! > dots[i + 2]! + 20) found++;
+      }
+      return found;
+    })), frames);
+    assert(warm.every(dots => dots === 0), `a game flashes up at the start: ${warm}`);
+    assert.deepEqual(await drawings(tab), [], "drawings loaded before a vote");
+
+    tab.errors.length = 0;
+    await vote(tab, MARBLE);
+    await until(async () => isDeepStrictEqual(await drawings(tab), ["marble"]), 5000, async () => `only the marble, not ${await drawings(tab)}`);
+    await playing(tab, MARBLE);
+    assert(!await tab.page.locator("#loading").isVisible(), "still loading as the round starts");
+    assert(await tab.picture() > 300);
+    noErrors([tab]);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** Someone who joins in the middle of a round waits for its drawing, and is told if it doesn't come. */
+async function lateDrawing(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const link = await party(tabs, undefined), [first] = tabs as [Tab];
+    await vote(first, ENGINES);
+    await playing(first, ENGINES);
+    const late = await Tab.open("about:blank", GPU, PHONE);
+    tabs.push(late);
+    let answer: () => void = () => {};
+    await late.page.route("**/engines-view.ts*", async route => { await new Promise<void>(done => { answer = done; }); await route.continue(); });
+    await late.page.goto(link);
+    await playing(late, ENGINES);
+    await late.page.getByText("Getting the game ready…").waitFor();
+    if (shot("loading")) await late.picture(shot("loading") as string);
+    answer();
+    await late.page.locator("#loading").waitFor({ state: "hidden" });
+    await late.page.waitForTimeout(300);
+    assert(await late.picture() > 300);
+    noErrors(tabs);
+
+    await late.page.unroute("**/engines-view.ts*");
+    await late.page.route("**/engines-view.ts*", route => route.abort());
+    await late.page.reload();
+    await late.page.getByText("Couldn't load this game. Check your internet connection, then reload.").waitFor({ timeout: 40_000 });
+    await first.waitToSee("the late player gone", s => s.players.length === 1, 40_000);
+  } finally {
+    await Promise.all(tabs.map(tab => tab.close()));
+  }
+}
+
 /** The log tells a tunnel that dropped from a page that was closed. */
 async function tunnel(): Promise<void> {
   const target = Number(new URL(url).port), sockets = new Set<Socket>();
@@ -591,6 +663,8 @@ const checks: Record<string, readonly [browsers: number, check: () => Promise<vo
   "a connection lost mid-round": [1, cutOff],
   "letting go": [1, lettingGo],
   "no WebGPU and no pictures": [1, webgl],
+  "a clean start": [1, start],
+  "a drawing that comes late": [2, lateDrawing],
   "a tunnel that drops": [2, tunnel],
   "the log is guarded": [0, guarded],
   "a code nobody has": [1, () => refused(`${url}?join=ZZZZZ9`, /doesn't exist or has ended/)],

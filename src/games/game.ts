@@ -39,7 +39,8 @@ export interface Game<R extends Round = Round> {
   readonly picture?: string;
   readonly pictureAlt?: string;
   readonly round: abstract new () => R;
-  view(): View<R>;
+  /** Loads what draws it, and builds its models. */
+  view(): Promise<View<R>>;
   /** What the round's setbacks are called, one and many. Nothing if it has none. */
   readonly setbacks?: readonly [string, string];
   /** How far the players are, in a few words. */

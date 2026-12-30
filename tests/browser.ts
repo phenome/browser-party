@@ -167,6 +167,20 @@ export class Tab {
     await this.#send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     this.#fingers = [];
   }
+  /** Does something and returns pictures of all that the player saw meanwhile. The canvas is only in them if WebGL draws it. */
+  async watch(act: () => Promise<void>): Promise<string[]> {
+    const frames: string[] = [], cdp = await this.page.context().newCDPSession(this.page);
+    const keep = ({ data, sessionId }: { data: string; sessionId: number }) => {
+      frames.push(data);
+      void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+    };
+    cdp.on("Page.screencastFrame", keep);
+    await cdp.send("Page.startScreencast", { format: "png", maxWidth: 360, maxHeight: 740 });
+    await act();
+    await cdp.send("Page.stopScreencast");
+    await cdp.detach();
+    return frames;
+  }
   /** What the controls ask for now. */
   asks = () => this.page.evaluate(() => {
     const { x, y, left, right } = window.game.hands.read(0);

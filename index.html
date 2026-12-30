@@ -83,6 +83,8 @@
   .meter.press i { width: 18px; height: 18px; left: calc(50% - 9px); top: calc(50% - 9px); transform: scale(calc(.35 + var(--amount) * .75)); opacity: calc(.4 + var(--amount) * .6); }
   .meter.press em { display: none; }
   #changed { position: absolute; left: 50%; top: 30%; translate: -50% -50%; padding: 12px 20px; border-radius: 18px; background: var(--cream); color: var(--ink); font-size: 18px; font-weight: 900; text-align: center; width: max-content; max-width: calc(100vw - 60px); box-sizing: border-box; }
+  #loading { position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: max-content; font-size: 18px; animation: appear 0s 0.3s both; } /* mostly it is over before that */
+  @keyframes appear { from { visibility: hidden; } }
   #result { position: absolute; left: 50%; top: 44%; translate: -50% -50%; display: grid; justify-items: center; gap: 2px; width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 18px 30px; border-radius: 26px; background: var(--cream); color: var(--ink); text-align: center; box-shadow: 0 8px 0 #0003; }
   #result b { font-size: 22px; font-weight: 900; }
   #result time { font-size: 48px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -148,6 +150,7 @@
     <p id="score"><span id="time"></span><span id="progress"></span></p>
   </div>
   <p id="changed" role="status" hidden></p>
+  <p id="loading" role="status" hidden>Getting the game ready…</p>
   <div id="result" role="status" hidden><b></b><time></time><span></span></div>
   <div id="bottom">
     <p id="notice" role="status" hidden></p>
