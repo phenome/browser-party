@@ -1,23 +1,26 @@
-// Puts the parts together: the match (sim/), the room, the input and the drawing.
-import { PurrError, Session, Simulation, Vec3 } from "@purrnet/cheetah";
-import { game } from "./game/game.js";
-import { PlayerInput } from "./input.ts";
+// Puts the parts together: the match (sim/), the room, the games, this player's controls and the drawing.
+import { PurrError, Session, Simulation } from "@purrnet/cheetah";
+import { keepAwake } from "./awake.ts";
+import { game as match } from "./game/game.js";
+import { tilts, type Game, type Holder } from "./games/game.ts";
+import { gameOf, GAMES } from "./games/index.ts";
+import { Hands } from "./hands.ts";
+import { onHappening } from "./happenings.ts";
+import { cardHint, meansOf, roundHint, tiltProblem } from "./hints.ts";
 import { Problem } from "./problem.ts";
-import { openGpu } from "./render/gpu.ts";
-import { createRenderer, type Ship } from "./render/renderer.ts";
 import { joinRoom, onRoomLost, openRoom, type RoomFailure, type RoomResult } from "./room.ts";
-import { showAlone, showBusy, showCount, showFailure, showFatal, showRoom } from "./screen.ts";
+import { Cards, RoundScreen, showAlone, showBusy, showCount, showFailure, showFatal, showResult, showRoom, type Job } from "./screen.ts";
 import { HOSTING } from "./settings.ts";
-import { Cube } from "./sim/cube.ts";
+import { Jobs } from "./sim/jobs.ts";
+import { HOPS, Party, Phase } from "./sim/party.ts";
 import { Player } from "./sim/player.ts";
-import { addTouchControls } from "./touch.ts";
+import { Round } from "./sim/round.ts";
+import { isMuted, mute, sound } from "./sounds.ts";
+import { openStage } from "./view/stage.ts";
 
 /** Reports the session to the dev server. The game plays on without it, and a build has none of it. */
 const log = import.meta.env.DEV ? await import("../devlog/page.ts").catch(() => undefined) : undefined;
-
-/** By seat: pink, cyan, lime and white, which the cube's sides aren't. */
-const COLORS: readonly Ship["color"][] = [[1, 0.2, 0.5], [0.1, 0.85, 0.9], [0.6, 1, 0.1], [0.9, 0.9, 0.9]];
-const CUBE_CENTER = new Vec3(0, 2, 0);
+const TICKS = 60;
 
 let failed = false;
 
@@ -35,7 +38,7 @@ function fail(error: unknown, otherwise: string): void {
 async function loadMatch(canvas: HTMLCanvasElement): Promise<Simulation> {
   try {
     // An address with ?join=CODE makes this join that room, and otherwise it starts a match for one.
-    return await Simulation.load(game, {
+    return await Simulation.load(match, {
       start: true,
       canvas,
       hosting: HOSTING,
@@ -96,40 +99,140 @@ function manageRoom(): void {
 
 const sessionOver = () => Session.players.length === 0;
 
+/** The button that turns the sounds off and on. */
+function manageSound(): void {
+  const button = document.querySelector<HTMLButtonElement>("#mute")!;
+  const show = () => {
+    button.textContent = isMuted() ? "♪ off" : "♪ on";
+    button.setAttribute("aria-pressed", String(!isMuted()));
+  };
+  button.addEventListener("click", () => { button.blur(); mute(!isMuted()); show(); });
+  show();
+}
+
 async function main(): Promise<void> {
-  const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
+  const canvas = document.querySelector<HTMLCanvasElement>("#view")!, panel = document.querySelector("#room")!;
   // First, so that a page that can't draw doesn't take a place in the room.
-  const device = await openGpu(problem => fail(problem, problem.message));
-  if (import.meta.env.DEV) log?.graphics(device.adapterInfo);
-  const draw = await createRenderer(canvas, device);
-  const sim = await loadMatch(canvas);
+  const stage = await openStage(canvas, GAMES, problem => fail(problem, problem.message));
+  if (import.meta.env.DEV) log?.graphics(stage.graphics);
+  const [sim] = await Promise.all([loadMatch(canvas), stage.prepare()]);
   if (failed) return;
   if (import.meta.env.DEV) log?.match(sim);
-  const input = new PlayerInput(canvas);
-  addTouchControls(canvas, input);
-  let eye = new Vec3(4, 3.5, 7);
-  let arriving = true;
-  input.face(eye, CUBE_CENTER);
-  Session.onConnected(() => { arriving = true; });
+
+  const hands = new Hands(canvas);
+  const mine = () => sim.entities(Player).find(player => player.isOwner);
+  const cards = new Cards(GAMES, game => {
+    if (tilts(game)) void hands.tilt.ask(); // the system only asks in a tap
+    if (Party.phase !== Phase.Vote) return;
+    mine()?.choose(game.id);
+    sound("vote");
+    if (import.meta.env.DEV) log?.voted(game.name);
+  });
+  const screen = new RoundScreen({
+    back: () => mine()?.askBack(!mine()!.leaving),
+    level: () => hands.tilt.level(),
+    allow: () => void hands.tilt.ask(),
+  });
+  /** The round on the screen, and this player's job in it. */
+  let shown: Round | undefined;
+  let job = 0;
+  let last = performance.now(), hops = 0;
+
+  hands.onDevice = device => { if (import.meta.env.DEV) log?.control(device); };
+  hands.tilt.onState = (state, reason) => {
+    if (import.meta.env.DEV && (state === "refused" || state === "failed" || state === "silent")) log?.tiltProblem(state, reason);
+  };
+  onHappening((what, id, value) => {
+    if (what === "setback") sound("setback");
+    if (what === "progress") sound("progress");
+    if (what === "finished") sound("finish");
+    if (what === "started") sound("start");
+    // Everyone sees the same, so one of them reports it.
+    const players = sim.entities(Player), first = players.reduce<Player | undefined>((a, b) => a && a.seat < b.seat ? a : b, undefined);
+    if (import.meta.env.DEV && first?.isOwner) log?.happened(what, gameOf(id)?.name ?? String(id), value, players.length);
+  });
+
+  function enter(round: Round, game: Game): void {
+    shown = round;
+    job = 0;
+    panel.remove();
+    cards.hide();
+    screen.open(game);
+    document.querySelector("#round")!.append(panel);
+    hands.start(tilts(game));
+    (document.activeElement as HTMLElement | null)?.blur();
+    keepAwake(true);
+  }
+  function exit(): void {
+    if (!shown) return;
+    shown = undefined;
+    hands.stop();
+    keepAwake(false);
+    screen.close();
+    showResult(undefined);
+    document.querySelector("#vote")!.append(panel);
+  }
+
+  function showCards(players: readonly Player[]): void {
+    exit();
+    const tie = Party.phase === Phase.Tie;
+    if (tie && Party.hops !== hops) sound("hop");
+    hops = tie ? Party.hops : 0;
+    cards.show({
+      players: players.map(({ seat, vote, isOwner }) => ({ seat, vote, me: isOwner })),
+      seconds: !tie && Party.left > 0 ? Math.ceil(Party.left / TICKS) : undefined,
+      tied: tie ? Party.tied : [], lit: tie ? Party.lit : undefined, settled: tie && Party.hops === HOPS, last: Party.game,
+    }, game => cardHint(game, hands.tilt.state));
+    stage.cards(cards.windows());
+  }
+
+  function showRound(round: Round, game: Game, players: readonly Player[], me: Player | undefined): void {
+    if (round !== shown) {
+      exit();
+      enter(round, game);
+    }
+    const over = Party.phase === Phase.Result, own = hands.read(0);
+    const controlsOf = (held: number) => game.controls.filter((_, i) => Jobs.has(held, i));
+    // This player's own controls show at once, before the match has them.
+    const jobs: Job[] = players.map(player => {
+      const { x, y, left, right } = player.isOwner ? own : player;
+      return { seat: player.seat, me: player.isOwner, controls: controlsOf(player.job), x, y, left, right };
+    }).sort((a, b) => a.seat - b.seat);
+    const holders: Holder[] = players.map(player => ({ ...jobs.find(job => job.seat === player.seat)!, job: player.job }));
+
+    const held = me?.job ?? 0, controls = controlsOf(held), tilting = controls.some(control => control.way !== "press");
+    hands.use(tilting);
+    if (held && held !== job) {
+      const names = controls.map(control => control.name).join(" and ").toLowerCase();
+      if (job) screen.changed(`Your job is now: ${names}`);
+      if (import.meta.env.DEV) log?.role(game.name, names);
+      job = held;
+    }
+    const tilt = hands.tilt.state;
+    screen.jobs(jobs, roundHint(controls, meansOf(hands.device, tilt)));
+    screen.tilt(tilting && !over ? tiltProblem(tilt) : undefined, tilting && tilt === "ask", tilting && tilt === "on");
+    screen.progress(round.ticks / TICKS, game.progress(round));
+    screen.back(players.filter(player => player.leaving).length, Math.ceil(players.length / 2), me?.leaving ?? false);
+    if (over && hands.playing) hands.stop();
+    const [once, often] = game.setbacks ?? [];
+    showResult(over ? {
+      game: game.name, seconds: round.ticks / TICKS,
+      note: once ? `${round.setbacks || "No"} ${round.setbacks === 1 ? once : often}` : "All the pictures found",
+    } : undefined);
+    stage.round(game, round, holders, screen.insets());
+  }
 
   function step(): void {
-    sim.setInput(input.read());
+    const now = performance.now();
+    sim.setInput(hands.read((now - last) / 1000));
+    last = now;
     sim.frame();
-    const players = sim.entities(Player);
-    const me = players.find(player => player.isOwner);
-    if (me) {
-      eye = me.position;
-      if (arriving) input.face(eye, CUBE_CENTER);
-      arriving = false;
-    }
-    if (import.meta.env.DEV) log?.frame(input.controls, me?.position);
+    const players = sim.entities(Player), me = players.find(player => player.isOwner), round = sim.entities(Round)[0];
+    const game = round && gameOf(round.game);
     showCount(Session.players.length);
-    draw({
-      view: { eye, yaw: input.controls.yaw, pitch: input.controls.pitch },
-      cube: sim.entities(Cube)[0],
-      ships: players.filter(player => player !== me).map(player => (
-        { position: player.position, rotation: player.rotation, color: COLORS[player.seat]! })),
-    });
+    if (round && game && (Party.phase === Phase.Play || Party.phase === Phase.Result)) showRound(round, game, players, me);
+    else showCards(players);
+    if (import.meta.env.DEV) log?.frame();
   }
 
   function tick(): void {
@@ -141,9 +244,10 @@ async function main(): Promise<void> {
     }
     requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
+  manageSound();
+  tick(); // the cards are there before the room is
   manageRoom();
-  if (import.meta.env.DEV) Object.assign(window, { game: { sim, Session, Player, Cube, input } }); // for tests/tabs.ts
+  if (import.meta.env.DEV) Object.assign(window, { game: { sim, Session, Party, Player, Round, Jobs, hands, stage } }); // for tests/tabs.ts
 }
 
 main().catch(e => fail(e, "The game failed to start. The browser console has the details."));

@@ -11,12 +11,14 @@
     "test:tabs": "bun tests/tabs.ts"
   },
   "dependencies": {
-    "@purrnet/cheetah": "0.58.0"
+    "@purrnet/cheetah": "0.58.0",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@purrnet/vite": "0.58.0",
     "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
     "@webgpu/types": "0.1.74",
     "playwright-core": "1.66.1",
     "typescript": "7.1.2",

@@ -1,85 +1,58 @@
-import type { Vec3 } from "@purrnet/cheetah";
-import type { Controls } from "../src/sim/controls.ts";
-import { Player } from "../src/sim/player.ts";
+import type { Place } from "../src/happenings.ts";
 
-const TICK = 1 / 60;
 /** Units. Below this it is rounding. */
-const SAME = 0.001;
-/** Cheetah eases a correction in over at most 180 ms, so by then the place stopped moving against the path. */
-const SETTLED_TICKS = 15;
-/** After a longer jump the page's own path says nothing: it was asleep, or in another match. */
-const MOST_TICKS = 120;
-/** On a connection that never lets it settle, count what there is this often. */
-const MOST_APART_TICKS = 60;
-
-type Moves = Pick<Controls, "yaw" | "pitch" | "forward" | "right" | "up" | "fast">;
+const SAME = 0.01;
+/** Reports this far apart belong to different corrections. */
+const APART_TICKS = 12;
+/** Guesses that nobody confirmed are from another match. */
+const MOST_WAITING = 100;
 
 /**
- * Measures how often and how far the match moved this player from where their own controls put them. Cheetah has no
- * count of that, so this flies the same path beside it, by the same rule, and watches the distance between the two.
- * Corrections that run into each other count as one.
+ * Measures how often and how far the match moved the shared object of a round (the ball, the ship, the sculpture) from
+ * where this page had guessed it. The match reports where the object is ten times a second: once as the page guesses the
+ * tick, and once more when everyone agrees on it. Corrections that run into each other count as one.
  */
 export class Corrections {
-  #path: { tick: number; from: Vec3; to: Vec3; off: Vec3 } | undefined;
-  /** Whether the path is known to start where the match had the player, and not between two ticks. */
-  #sure = false;
-  #tapped = false;
-  #calm = 0;
-  #apart = 0;
+  readonly #guesses = new Map<number, Place>();
+  #last = -Infinity;
   #count = 0;
   #furthest = 0;
+  /** The furthest of each correction, added up. */
   #total = 0;
+  #current = 0;
 
-  /** After a frame that ran the match up to `tick`, shown `alpha` of the way from the tick before. */
-  frame(tick: number, alpha: number, moves: Moves, shown: Vec3): void {
-    const path = this.#path, ticks = path ? tick - path.tick : 0;
-    if (!path || Math.abs(ticks) > MOST_TICKS) {
-      this.#path = { tick, from: shown, to: shown, off: shown.sub(shown) };
-      this.#sure = false;
-      this.#calm = this.#apart = 0;
-      return;
-    }
-    // After a freeze Cheetah goes back to the last tick the relay settled and shows its way from there. The path was
-    // flown past those ticks already, so wait for the match to reach its end.
-    if (ticks < 0) return;
-    path.tick = tick;
-    this.#tapped ||= moves.fast; // Cheetah keeps a press until a tick has had it
-    for (let i = 0; i < ticks; i++) {
-      path.from = path.to;
-      path.to = Player.move(path.from, Player.look(moves.yaw, moves.pitch), moves.forward, moves.right, moves.up, moves.fast || this.#tapped, TICK);
-      this.#tapped = false;
-    }
-    const off = shown.sub(path.from.lerp(path.to, alpha));
-    const steady = off.distance(path.off) <= SAME;
-    path.off = off;
-    if (this.#sure && off.length() <= SAME) {
-      this.#calm = this.#apart = 0;
-      return;
-    }
-    this.#calm = steady ? this.#calm + ticks : 0;
-    this.#apart += ticks;
-    if (this.#calm < SETTLED_TICKS && this.#apart < MOST_APART_TICKS) return;
-    path.from = path.from.add(off);
-    path.to = path.to.add(off);
-    path.off = off.sub(off);
-    this.#calm = this.#apart = 0;
-    if (this.#sure) {
-      this.#count++;
-      this.#total += off.length();
-      this.#furthest = Math.max(this.#furthest, off.length());
-    }
-    this.#sure = true;
+  guessed(place: Place): void {
+    // The first guess is what the player saw. Later ones for the same tick are already corrected.
+    if (!this.#guesses.has(place.tick)) this.#guesses.set(place.tick, place);
+    if (this.#guesses.size > MOST_WAITING) this.#guesses.delete(this.#guesses.keys().next().value!);
   }
 
-  /** Forgets the path: another match, or the page was away. */
+  agreed(place: Place): void {
+    const guess = this.#guesses.get(place.tick);
+    if (!guess) return;
+    this.#guesses.delete(place.tick);
+    const off = Math.hypot(place.x - guess.x, place.y - guess.y, place.z - guess.z);
+    if (off <= SAME) return;
+    if (place.tick - this.#last > APART_TICKS) {
+      this.#count++;
+      this.#current = 0;
+    }
+    this.#last = place.tick;
+    this.#total += Math.max(0, off - this.#current);
+    this.#current = Math.max(this.#current, off);
+    this.#furthest = Math.max(this.#furthest, off);
+  }
+
+  /** Forgets the guesses: another match, or the page was away. */
   restart(): void {
-    this.#path = undefined;
+    this.#guesses.clear();
+    this.#last = -Infinity;
   }
 
   /** What was measured since the last call. */
   take(): { corrections: number; furthest: number; corrected: number } {
     const taken = { corrections: this.#count, furthest: this.#furthest, corrected: this.#total };
-    this.#count = this.#furthest = this.#total = 0;
+    this.#count = this.#furthest = this.#total = this.#current = 0;
     return taken;
   }
 }

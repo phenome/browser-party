@@ -1,6 +1,7 @@
 // The page's side of the log, on the dev server only. Nothing here may throw into the game or wait for the server.
-import { Session, type Simulation, type Vec3 } from "@purrnet/cheetah";
-import type { Controls } from "../src/sim/controls.ts";
+import { Session, type Simulation } from "@purrnet/cheetah";
+import type { Device } from "../src/hands.ts";
+import { onPlace, type Happening } from "../src/happenings.ts";
 import { Corrections } from "./corrections.ts";
 import { clean, MAX_BODY, MAX_EVENTS, MAX_NAME, MAX_WORDS, type Batch, type BROWSERS, type Event, type Sent, type SYSTEMS } from "./events.ts";
 
@@ -158,7 +159,6 @@ const saying = (error: unknown) => short(error instanceof Error ? `${error.name}
 // What a summary is made of.
 const corrections = new Corrections();
 let sim: Simulation | undefined;
-let tick = 0, alpha = 0;
 let room = "", lostRoom = "";
 let since = 0, last = 0, frames = 0, worst = 0;
 let pings: number[] = [], pingAt = 0;
@@ -188,14 +188,12 @@ const rounded = <T extends Record<string, number>>(numbers: T) =>
   Object.fromEntries(Object.entries(numbers).map(([name, n]) => [name, round(n)])) as T;
 
 /** After the graphics card opened. */
-export const graphics = quietly((info: GPUAdapterInfo | undefined) => {
-  add({ type: "graphics", adapter: short([info?.vendor, info?.architecture, info?.description].filter(Boolean).join(" "), MAX_NAME) });
-});
+export const graphics = quietly((adapter: string) => add({ type: "graphics", adapter: short(adapter, MAX_NAME) }));
 
 /** After the match loaded. */
 export const match = quietly((loaded: Simulation) => {
   sim = loaded;
-  sim.listen(quietly(({ header }) => { if (header) ({ tick, alpha } = header); }));
+  onPlace(quietly((place, agreed) => { if (room) agreed ? corrections.agreed(place) : corrections.guessed(place); }));
   const others = (type: "player_joined" | "player_left") => quietly((player: number) =>
     add({ type, player, players: Session.players.length, room: codeOf(Session.room) }));
   Session.onPlayerJoined(others("player_joined"));
@@ -203,11 +201,10 @@ export const match = quietly((loaded: Simulation) => {
   Session.onConnected(quietly(restart));
 });
 
-/** After each frame, with where this player is shown. */
-export const frame = quietly((controls: Controls, position: Vec3 | undefined) => {
+/** After each frame. */
+export const frame = quietly(() => {
   if (!sim || !room) return;
   const now = performance.now();
-  if (position) corrections.frame(tick, alpha, controls, position);
   if (!last) {
     since = last = now;
     return;
@@ -239,6 +236,23 @@ export const roomLost = quietly((reason: string) => {
   add({ type: "room_lost", room, reason: short(reason) });
   lostRoom = room;
   room = "";
+});
+
+export const voted = quietly((game: string) => add({ type: "voted", game }));
+export const role = quietly((game: string, role: string) => add({ type: "role", game, role }));
+export const control = quietly((control: Device) => add({ type: "control", control }));
+export const tiltProblem = quietly((problem: "refused" | "failed" | "silent", reason?: string) =>
+  add({ type: "tilt_problem", problem, reason: reason === undefined ? undefined : short(reason) }));
+
+/** What happened to everyone at once. One page of a room reports it. */
+export const happened = quietly((what: Happening, game: string, value: number, players: number) => {
+  switch (what) {
+    case "chosen": return add({ type: "chosen", game, tie: value === 1 });
+    case "started": return add({ type: "round_started", game, players });
+    case "setback": return add({ type: "setback", game, nth: value });
+    case "finished": return add({ type: "finished", game, seconds: round(value / 60) });
+    case "stopped": return add({ type: "back_to_games", game, asked: value });
+  }
 });
 
 export const fatal = quietly((message: string) => {

@@ -30,6 +30,8 @@ const room = pattern(ROOM_CODE);
 const words = text(MAX_WORDS);
 const player = whole(0, 1000);
 const count = whole(0, 1e6);
+/** A game's name or a player's job: plain words, so that adding a game changes nothing here. */
+const plain = pattern(/^[A-Za-z][A-Za-z ]{0,59}$/);
 
 /** Every event and its fields. The server refuses anything else. */
 export const EVENTS = {
@@ -42,6 +44,17 @@ export const EVENTS = {
   room_lost: { room, reason: words },
   player_joined: { room: optional(room), player, players: count },
   player_left: { room: optional(room), player, players: count },
+  voted: { game: plain },
+  chosen: { game: plain, tie: flag },
+  round_started: { game: plain, players: count },
+  role: { game: plain, role: plain },
+  /** The ball fell or the ship crashed. `nth` counts them in the round. */
+  setback: { game: plain, nth: count },
+  finished: { game: plain, seconds: number(0, 1e6) },
+  back_to_games: { game: plain, asked: count },
+  /** What the player holds the game with, when it changes. */
+  control: { control: oneOf("tilt", "drag", "keys", "button") },
+  tilt_problem: { problem: oneOf("refused", "failed", "silent"), reason: optional(words) },
   error: { message: words },
   rejection: { message: words },
   fatal: { message: words },
@@ -52,7 +65,8 @@ export const EVENTS = {
   server_lost: {},
   /** `was` is the page this one replaced: Vite loads the page again once the server is back. */
   server_back: { seconds: number(0, 1e9), was: optional(pattern(PAGE_ID)) },
-  /** `worst` is a frame time, `ping` the round trip to the relay, both in milliseconds. Distances are in units. */
+  /** `worst` is a frame time, `ping` the round trip to the relay, both in milliseconds. Distances are in units,
+   * and of the round's shared object. */
   summary: {
     room, seconds: number(0, 1e6), fps: number(0, 1e4), worst: number(0, 1e9),
     ping: optional(number(0, 1e6)), worstPing: optional(number(0, 1e6)),
@@ -154,6 +168,10 @@ function parse(json: string): unknown {
 const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const near = (n: number) => String(Math.round(n * 100) / 100);
 
+const CONTROLS = { tilt: "tilt", drag: "a drag on the screen", keys: "the keyboard", button: "a finger or mouse button held down" };
+const TILT = { refused: "it wasn't allowed", failed: "asking for it failed", silent: "allowed, but no readings came" };
+const SETBACKS: Record<string, string> = { "Shared Marble": "fall", "One Engine Each": "crash" };
+
 /** The event in words. */
 export function describe(e: Line): string {
   switch (e.type) {
@@ -166,6 +184,15 @@ export function describe(e: Line): string {
     case "room_lost": return `lost room ${e.room}: ${e.reason}`;
     case "player_joined": return `saw player ${e.player} join, ${times(e.players, "player")} there`;
     case "player_left": return `saw player ${e.player} leave, ${times(e.players, "player")} there`;
+    case "voted": return `voted for ${e.game}`;
+    case "chosen": return `THE VOTE: ${e.game}${e.tie ? ", by tiebreak" : ""}`;
+    case "round_started": return `ROUND of ${e.game} started, ${times(e.players, "player")}`;
+    case "role": return `has ${e.role} in ${e.game}`;
+    case "setback": return `${e.game}: ${SETBACKS[e.game] ?? "setback"} number ${e.nth}`;
+    case "finished": return `ROUND of ${e.game} finished in ${near(e.seconds)} s`;
+    case "back_to_games": return `ROUND of ${e.game} ended: ${times(e.asked, "player")} asked to go back`;
+    case "control": return `plays with ${CONTROLS[e.control]}`;
+    case "tilt_problem": return `no tilt: ${TILT[e.problem]}${e.reason ? ` (${e.reason})` : ""}`;
     case "error": return `ERROR ${e.message}`;
     case "rejection": return `ERROR in a promise: ${e.message}`;
     case "fatal": return `GAME STOPPED: ${e.message}`;
@@ -176,7 +203,7 @@ export function describe(e: Line): string {
     case "server_back": return `reached the dev server again after ${near(e.seconds)} s${e.was ? `, loaded again (it was page ${e.was})` : ""}`;
     case "summary": return `${near(e.fps)} fps, worst frame ${near(e.worst)} ms, `
       + (e.ping === undefined ? "" : `relay ${near(e.ping)} ms${e.worstPing === undefined ? "" : ` (worst ${near(e.worstPing)})`}, `)
-      + (e.corrections ? `corrected ${times(e.corrections, "time")}, ${near(e.corrected)} units in all, furthest ${near(e.furthest)}` : "no corrections");
+      + (e.corrections ? `shared object corrected ${times(e.corrections, "time")}, ${near(e.corrected)} units in all, furthest ${near(e.furthest)}` : "no corrections");
     case "gap": return `log gap: ${times(e.failed, "failed send")}, ${times(e.dropped, "event")} thrown away`;
     case "server_started": return "dev server started";
   }

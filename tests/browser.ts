@@ -1,16 +1,19 @@
 // Opens the game in headless Chromium, one browser a player: a tab in the background stops drawing.
-import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser, type BrowserContextOptions, type CDPSession, type Page } from "playwright-core";
-import type { PlayerInput } from "../src/input.ts";
-import type { Cube } from "../src/sim/cube.ts";
+import type { Hands } from "../src/hands.ts";
+import type { Jobs } from "../src/sim/jobs.ts";
+import type { Party } from "../src/sim/party.ts";
 import type { Player } from "../src/sim/player.ts";
+import type { Round } from "../src/sim/round.ts";
+import type { Stage } from "../src/view/stage.ts";
+import type { Sight } from "./pilots.ts";
 import type { Session, Simulation } from "@purrnet/cheetah";
 
 declare global {
   interface Window {
     /** src/main.ts puts this there on the dev server. */
-    game: { sim: Simulation; Session: typeof Session; Player: typeof Player; Cube: typeof Cube; input: PlayerInput };
+    game: { sim: Simulation; Session: typeof Session; Party: typeof Party; Player: typeof Player; Round: typeof Round; Jobs: typeof Jobs; hands: Hands; stage: Stage };
     /** Set by `Tab.open` for `disconnect`. */
     links: { close(): void }[];
     offline: boolean;
@@ -24,26 +27,39 @@ export const PHONE: BrowserContextOptions = {
   userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
 };
 
-export type Spot = { x: number; y: number; z: number };
-/** Where a player is and the direction they face. */
-export interface Craft { at: Spot; facing: Spot }
-export interface Seen { me: Craft | null; others: Craft[]; players: number; turn: number; at: number; room: string }
+export const PHASES = ["vote", "tie", "play", "result"] as const;
+/** What the match is like on one screen. */
+export interface Seen {
+  phase: (typeof PHASES)[number];
+  /** Ticks left, the game that is played, and the one a tie has lit. */
+  left: number; game: number; lit: number;
+  room: string;
+  /** By seat. `me` marks this page's. */
+  players: { seat: number; me: boolean; vote: number; job: number; x: number; y: number; left: boolean; right: boolean }[];
+  round: (Sight & { ticks: number; setbacks: number; done: boolean; held: number }) | null;
+}
 
 export class Tab {
   readonly errors: string[] = [];
   readonly #browser: Browser;
   readonly page: Page;
-  #cdp: CDPSession | undefined;
+  #cdp: Promise<CDPSession> | undefined;
   #fingers: number[] = [];
+  /** Reading the canvas for a picture stops the page, for seconds while other browsers are busy. */
+  #pictured = false;
+  get touching(): boolean { return this.#fingers.length > 0; }
 
   private constructor(browser: Browser, page: Page) {
     this.#browser = browser;
     this.page = page;
     page.on("pageerror", e => this.errors.push(String(e)));
-    page.on("console", m => { if (m.type() === "error") this.errors.push(m.text()); });
+    page.on("console", m => {
+      if (m.type() !== "error" || this.#pictured && /this machine stood still/.test(m.text())) return;
+      this.errors.push(m.text());
+    });
   }
 
-  static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }): Promise<Tab> {
+  static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }, before?: () => void): Promise<Tab> {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--headless=new", "--mute-audio", ...flags] });
     try {
       const page = await browser.newPage(device);
@@ -63,6 +79,7 @@ export class Tab {
         window.WebSocket = record(WebSocket);
         window.RTCPeerConnection = record(RTCPeerConnection);
       });
+      if (before) await page.addInitScript(before);
       await page.goto(url);
       return tab;
     } catch (e) {
@@ -71,9 +88,18 @@ export class Tab {
     }
   }
 
-  /** Closes the tab as a player does. `close` kills the browser, which the relay takes half a minute to notice. */
-  leave = () => this.page.close({ runBeforeUnload: true });
-  close = () => this.#browser.close();
+  /** Closes the tab as a player does, so that the relay hears of it at once. */
+  async leave(): Promise<void> {
+    if (this.page.isClosed()) return;
+    const closed = this.page.waitForEvent("close", { timeout: 2000 }).catch(() => {});
+    await this.page.close({ runBeforeUnload: true });
+    await closed;
+  }
+  /** Leaves and closes the browser. Only killing it would keep its room for another half a minute, and a network may have only a few. */
+  async close(): Promise<void> {
+    await this.leave().catch(() => {});
+    await this.#browser.close();
+  }
 
   /** Cuts the page off from the relay, or lets it connect again. */
   disconnect = () => this.page.evaluate(() => {
@@ -89,35 +115,48 @@ export class Tab {
     await until(async () => words.test(await this.panel()), timeout, async () => `the panel to say ${words}. It says: ${await this.panel()}`);
   }
 
-  see = (): Promise<Seen> => this.page.evaluate(() => {
-    const { sim, Session, Player, Cube } = window.game;
-    const craft = ({ position: { x, y, z }, rotation: q }: Player) => ({
-      at: { x, y, z },
-      facing: { x: -2 * (q.x * q.z + q.w * q.y), y: -2 * (q.y * q.z - q.w * q.x), z: 2 * (q.x * q.x + q.y * q.y) - 1 },
-    });
-    const players = [...sim.entities(Player)], mine = players.find(p => p.isOwner), cube = sim.entities(Cube)[0];
+  see = (): Promise<Seen> => this.page.evaluate(phases => {
+    const { sim, Session, Party, Player, Round } = window.game;
+    const round = [...sim.entities(Round)][0] as (Round & Record<string, any>) | undefined;
     return {
-      me: mine ? craft(mine) : null,
-      others: players.filter(p => p !== mine).map(craft),
-      players: Session.players.length,
-      turn: cube ? 2 * Math.atan2(Math.hypot(cube.rotation.x, cube.rotation.y, cube.rotation.z) * Math.sign(cube.rotation.y), cube.rotation.w) : NaN,
-      at: performance.timeOrigin + performance.now(),
-      room: Session.room,
+      phase: phases[Party.phase]!, left: Party.left, game: Party.game, lit: Party.lit, room: Session.room,
+      players: [...sim.entities(Player)].map(({ seat, isOwner, vote, job, x, y, left, right }) => ({ seat, me: isOwner, vote, job, x, y, left, right })).sort((a, b) => a.seat - b.seat),
+      round: round ? {
+        x: round.position.x, y: round.position.y, z: round.position.z, vx: round.velocity?.x ?? 0, vy: round.velocity?.y ?? 0,
+        progress: round.progress, angle: round.angle ?? 0, spin: round.spin ?? 0, yaw: round.yaw ?? 0, pitch: round.pitch ?? 0, roll: round.roll ?? 0,
+        ticks: round.ticks, setbacks: round.setbacks, done: round.done, held: round.held ?? 0,
+      } : null,
     };
-  });
+  }, PHASES);
 
   async waitToSee(what: string, test: (seen: Seen) => boolean, timeout = 15_000): Promise<Seen> {
     let last: Seen | undefined;
-    await until(async () => test(last = await this.see()), timeout, async () => `${what}. Last seen: ${JSON.stringify(last)}`);
+    await until(async () => await this.page.evaluate(() => !!window.game) && test(last = await this.see()), timeout, async () => `${what}. Last seen: ${JSON.stringify(last)}`);
     return last!;
   }
 
+  #send: CDPSession["send"] = async (method, params) => (await (this.#cdp ??= this.page.context().newCDPSession(this.page))).send(method, params);
+
+  /** Holds the phone so. `beta` is how far its top edge is raised and `gamma` how far its left one is, in degrees. */
+  hold = (beta: number, gamma: number) => this.#send("DeviceOrientation.setDeviceOrientationOverride", { alpha: 0, beta, gamma });
+  /** Turns the phone, and its screen with it. */
+  async turn(onItsSide: boolean): Promise<void> {
+    const { width, height } = this.page.viewportSize()!, long = Math.max(width, height), short = Math.min(width, height);
+    await this.page.setViewportSize(onItsSide ? { width: long, height: short } : { width: short, height: long });
+    await this.page.waitForFunction(([wide, angle]) => innerWidth === wide && screen.orientation.angle === angle, onItsSide ? [long, 90] : [short, 0]);
+  }
+  /** Puts exactly these keys down. */
+  async keys(...codes: string[]): Promise<void> {
+    for (const code of [...this.#down]) if (!codes.includes(code)) { this.#down.delete(code); await this.page.keyboard.up(code); }
+    for (const code of codes) if (!this.#down.has(code)) { this.#down.add(code); await this.page.keyboard.down(code); }
+  }
+  readonly #down = new Set<string>();
+
   /** Puts these fingers on the screen, moves the ones that are there and lifts those left out. */
   async touch(...fingers: { id: number; x: number; y: number }[]): Promise<void> {
-    this.#cdp ??= await this.page.context().newCDPSession(this.page);
     const down = new Set(this.#fingers), stay = fingers.filter(f => down.has(f.id)), fresh = fingers.filter(f => !down.has(f.id));
     const dispatch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: typeof fingers) =>
-      this.#cdp!.send("Input.dispatchTouchEvent", { type, touchPoints });
+      this.#send("Input.dispatchTouchEvent", { type, touchPoints });
     if (stay.length < down.size) await dispatch("touchEnd", stay);
     if (stay.length) await dispatch("touchMove", stay);
     for (let i = 0; i < fresh.length; i++) await dispatch("touchStart", [...stay, ...fresh.slice(0, i + 1)]);
@@ -125,47 +164,37 @@ export class Tab {
   }
   /** What the system does when it takes a gesture for itself. */
   async cancelTouch(): Promise<void> {
-    await this.#cdp!.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await this.#send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     this.#fingers = [];
   }
   /** What the controls ask for now. */
   asks = () => this.page.evaluate(() => {
-    const { forward, right, up, fast, yaw, pitch } = window.game.input.read();
-    return { forward, right, up, fast, yaw, pitch };
+    const { x, y, left, right } = window.game.hands.read(0);
+    return { x, y, left, right };
   });
 
-  async hold(key: string, milliseconds: number): Promise<void> {
-    await this.page.keyboard.down(key);
-    await sleep(milliseconds);
-    await this.page.keyboard.up(key);
-  }
-
   /**
-   * The canvas as drawn. A page screenshot shows a WebGPU canvas blank here, so this reads it in the frame that drew it.
-   * Returns how many pixels have the color of the player in seat 0 and in seat 1, and saves the picture if given a file.
+   * The page as the player sees it. A page screenshot shows the canvas blank here, so this reads it in the frame that drew
+   * it and puts that picture in its place. Returns how many colors the canvas has.
    */
-  async picture(file?: string): Promise<{ pink: number; cyan: number; colors: number }> {
-    const { url, ...counts } = await this.page.evaluate(() => new Promise<{ url: string; pink: number; cyan: number; colors: number }>(resolve =>
-      requestAnimationFrame(async () => {
-        const url = document.querySelector<HTMLCanvasElement>("#view")!.toDataURL();
-        const image = new Image(); // drawing the canvas itself on another one gives blank pixels here
-        image.src = url;
-        await image.decode();
-        const copy = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
-        copy.drawImage(image, 0, 0);
-        const { data } = copy.getImageData(0, 0, image.width, image.height);
-        let pink = 0, cyan = 0;
-        const colors = new Set<number>();
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-          colors.add(r << 16 | g << 8 | b);
-          if (r > g + 60 && b > g + 25 && r > b + 25) pink++;
-          if (g > r + 60 && b > r + 60 && Math.abs(g - b) < 25) cyan++;
-        }
-        resolve({ url, pink, cyan, colors: colors.size });
-      })));
-    if (file) await writeFile(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
-    return counts;
+  async picture(file?: string): Promise<number> {
+    this.#pictured = true;
+    const colors = await this.page.evaluate(() => new Promise<number>(resolve => requestAnimationFrame(async () => {
+      const image = new Image(), view = document.querySelector<HTMLCanvasElement>("#view")!;
+      image.id = "still";
+      image.src = view.toDataURL();
+      await image.decode();
+      image.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none";
+      view.after(image);
+      const copy = new OffscreenCanvas(200, 200).getContext("2d")!;
+      copy.drawImage(image, 0, 0, 200, 200);
+      const { data } = copy.getImageData(0, 0, 200, 200), colors = new Set<number>();
+      for (let i = 0; i < data.length; i += 4) colors.add(data[i]! << 16 | data[i + 1]! << 8 | data[i + 2]!);
+      resolve(colors.size);
+    })));
+    if (file) await this.page.screenshot({ path: file });
+    await this.page.evaluate(() => document.querySelector("#still")?.remove());
+    return colors;
   }
 }
 

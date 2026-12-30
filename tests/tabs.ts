@@ -1,19 +1,20 @@
-// Plays the game in real browsers against the dev server, whose rooms go through PurrNet's development relay.
+// Plays the games in real browsers against the dev server, whose rooms go through PurrNet's development relay.
 // Needs the internet, a graphics card and Chromium (CHROMIUM names another one). PICTURES=folder saves what players see.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { readdirSync, readFileSync } from "node:fs";
 import { connect, createServer as createProxy, type AddressInfo, type Socket } from "node:net";
 import { join, relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { BrowserContextOptions } from "playwright-core";
 import { createServer } from "vite";
-import { FAST_SPEED, WALK_SPEED } from "../src/sim/player.ts";
-import { SPIN_SPEED } from "../src/sim/cube.ts";
-import { readdirSync, readFileSync } from "node:fs";
 import { readLine, type Line } from "../devlog/events.ts";
-import { GPU, PHONE, Tab, until, type Craft, type Spot } from "./browser.ts";
+import { drive, HELD, type With } from "./drive.ts";
+import { GPU, PHONE, Tab, until, type Seen } from "./browser.ts";
 
-const distance = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-const matches = (a: Craft | undefined, b: Craft) => !!a && distance(a.at, b.at) < 0.05 && distance(a.facing, b.facing) < 0.02;
 const shot = (name: string) => process.env.PICTURES && `${process.env.PICTURES}/${name}.png`;
+const [MARBLE, ENGINES, SHADOW] = [0, 1, 2];
+const NAMES = ["Shared Marble", "One Engine Each", "Shadow Match"];
 
 const logs = process.env.LOGS = await mkdtemp(resolve("node_modules/.session-log-")); // in the project, as the real one is. vite.config.ts reads it
 const logged = (): Line[] => readdirSync(logs).flatMap(name => readFileSync(join(logs, name), "utf8").trim().split("\n")).map(line => {
@@ -32,132 +33,14 @@ const server = await createServer({ logLevel: "warn", server: { host: "127.0.0.1
 await server.listen();
 const url = server.resolvedUrls!.local[0]!;
 
-/** Two players meet, move, agree on the cube, and one leaves. */
-async function together(): Promise<void> {
-  const tabs: Tab[] = [];
-  try {
-    const a = await Tab.open(url);
-    tabs.push(a);
-    await a.waitForPanel(/flying alone/);
-    await a.waitToSee("A to be in a match alone", s => s.me !== null && s.players === 1);
-    await a.press("Start a room");
-    await a.waitForPanel(/1 of 4 players here/);
-    const link = await a.page.getByLabel("Link to this room").inputValue();
-    assert.match(link, /\?join=[A-Z0-9]{6}$/);
-    await a.waitToSee("A to be in the room", s => s.me !== null && s.room !== "");
-    const alone = await a.picture(shot("a-alone"));
-    assert(alone.colors > 200, `A's canvas has only ${alone.colors} colors`);
-    assert(alone.cyan < 20, `A sees ${alone.cyan} pixels of B before B joined`);
-
-    // A moves before B joins, so B has to be given the room as it is.
-    await a.hold("KeyD", 500);
-    const b = await Tab.open(link);
-    tabs.push(b);
-    await b.waitForPanel(/2 of 4 players here/);
-    await a.waitForPanel(/2 of 4 players here/);
-    const mineA = (await a.waitToSee("A to see B", s => s.others.length === 1)).me!;
-    const mineB = (await b.waitToSee("B to see A as A is", s => s.me !== null && matches(s.others[0], mineA))).me!;
-    const toCube = { x: -mineB.at.x, y: 2 - mineB.at.y, z: -mineB.at.z }, far = distance(mineB.at, { x: 0, y: 2, z: 0 });
-    assert(distance(mineB.facing, { x: toCube.x / far, y: toCube.y / far, z: toCube.z / far }) < 0.02, "B doesn't start facing the cube");
-    await a.waitToSee("A to see B as B is", s => matches(s.others[0], mineB));
-
-    const [seenByA, seenByB] = await Promise.all([a.picture(shot("a")), b.picture(shot("b"))]);
-    assert(seenByA.cyan > 50, `A's canvas shows only ${seenByA.cyan} pixels of B`);
-    assert(seenByB.pink > 50, `B's canvas shows only ${seenByB.pink} pixels of A`);
-
-    for (const [name, mover, watcher, keys, speed] of [
-      ["A", a, b, ["KeyA"], WALK_SPEED],
-      ["B", b, a, ["ShiftLeft", "Space"], FAST_SPEED],
-    ] as const) {
-      const before = await mover.see(), seenBefore = (await watcher.see()).others[0]!;
-      const started = performance.now();
-      for (const key of keys) await mover.page.keyboard.down(key);
-      await mover.page.waitForTimeout(600);
-      for (const key of keys) await mover.page.keyboard.up(key);
-      const held = (performance.now() - started) / 1000;
-      await mover.page.waitForTimeout(300);
-      const after = (await mover.see()).me!, moved = distance(after.at, before.me!.at);
-      assert(Math.abs(moved - speed * held) < speed * 0.15, `${name} moved ${moved} in ${held} s at ${speed}`);
-      const seen = await watcher.waitToSee(`${name} to arrive on the other screen`, s => matches(s.others[0], after));
-      const watched = distance(seen.others[0]!.at, seenBefore.at);
-      assert(Math.abs(watched - moved) < 0.1, `${name} moved ${moved}, and ${watched} on the other screen`);
-      console.log(`  ${name} moved ${moved.toFixed(2)} in ${held.toFixed(2)} s, and ${watched.toFixed(2)} on the other screen`);
-    }
-
-    const [cubeA, cubeB] = await Promise.all([a.see(), b.see()]);
-    const apart = cubeA.turn - cubeB.turn - SPIN_SPEED * (cubeA.at - cubeB.at) / 1000;
-    const difference = Math.abs(Math.atan2(Math.sin(apart), Math.cos(apart)));
-    console.log(`  the cube differs by ${(difference * 180 / Math.PI).toFixed(1)} degrees`);
-    assert(difference < 0.15, `the cube differs by ${difference} radians`);
-
-    const room = cubeA.room;
-    await waitForLog("a summary from each page", line => line.type === "summary" && line.room === room);
-    await b.leave();
-    await a.waitForPanel(/1 of 4 players here/);
-    await a.waitToSee("B to be gone", s => s.others.length === 0);
-    const after = await a.picture();
-    assert(after.cyan < 20, `A still sees ${after.cyan} pixels of B`);
-    assert.deepEqual(tabs.flatMap(tab => tab.errors), []);
-
-    const left = await waitForLog("B leaving as A saw it", line => line.type === "player_left" && line.room === room);
-    const lines = logged(), of = (page: string) => lines.filter(line => line.page === page).map(line => line.type);
-    const joined = lines.find(line => line.type === "room_joined" && line.room === room)!;
-    assert.notEqual(joined.page, left.page);
-    for (const type of ["opened", "graphics", "room_opened", "player_joined", "summary"] as const) assert(of(left.page).includes(type), `A's log has no ${type}`);
-    for (const type of ["opened", "graphics", "closed"] as const) assert(of(joined.page).includes(type), `B's log has no ${type}`);
-    assert(![...of(left.page), ...of(joined.page)].some(type => ["server_lost", "error", "rejection"].includes(type)));
-  } finally {
-    await Promise.all(tabs.map(tab => tab.close()));
-  }
-}
-
-/** A player loses the connection mid-game, is told, and comes back to the same room. */
-async function cutOff(): Promise<void> {
-  const tab = await Tab.open(url);
-  try {
-    await tab.waitForPanel(/flying alone/);
-    await tab.press("Start a room");
-    await tab.waitForPanel(/1 of 4 players here/);
-    const { room } = await tab.waitToSee("the room", s => s.me !== null && s.room !== "");
-    await tab.page.waitForTimeout(1000);
-
-    // The page freezes and a key is let go meanwhile, so the relay holds the key longer than the page did.
-    await tab.page.keyboard.down("KeyD");
-    await tab.page.waitForTimeout(300);
-    await tab.page.evaluate(() => {
-      const end = performance.now() + 500;
-      while (performance.now() < end);
-      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" }));
-    });
-    const released = (await tab.see()).me!;
-    await tab.page.waitForTimeout(600);
-    const pushed = distance((await tab.see()).me!.at, released.at);
-    const summary = await waitForLog("a correction", line => line.type === "summary" && line.room === room && line.corrections > 0);
-    assert(summary.type === "summary");
-    console.log(`  a freeze moved the player ${pushed.toFixed(2)} after the key, and the log has ${summary.corrected}`);
-    assert(pushed > 0.5 && Math.abs(summary.corrected - pushed) < 0.5, "the log has another distance");
-    await tab.page.keyboard.up("KeyD");
-    await tab.disconnect();
-    await tab.waitForPanel(/connection to the room was lost/);
-    await tab.reconnect();
-    await tab.press("Try again");
-    await tab.waitForPanel(/of 4 players here/);
-    await tab.waitToSee("the same room", s => s.room === room && s.me !== null);
-    await waitForLog("the room lost", line => line.type === "room_lost" && line.room === room);
-    await waitForLog("the room again", line => line.type === "room_rejoined" && line.room === room);
-  } finally {
-    await tab.close();
-  }
-}
-
-/** Opens an address whose room can't be entered, checks the words, and then flies alone. */
+/** Opens an address whose room can't be entered, checks the words, and then plays alone. */
 async function refused(address: string, words: RegExp, flags: readonly string[] = GPU): Promise<void> {
   const tab = await Tab.open(address, flags);
   try {
     await tab.waitForPanel(words, 40_000);
     await tab.press("Play alone");
-    await tab.waitForPanel(/flying alone/);
-    await tab.waitToSee("a match alone", s => s.me !== null && s.players === 1);
+    await tab.waitForPanel(/playing alone/);
+    await tab.waitToSee("a match alone", s => s.players.length === 1 && s.players[0]!.me);
   } finally {
     await tab.close();
   }
@@ -172,131 +55,460 @@ async function covered(words: RegExp, flags: readonly string[]): Promise<void> {
   }
 }
 
-/** A phone flies, looks and rises at once with three fingers, and nothing stays held when they are taken away. */
-async function touch(): Promise<void> {
+
+const me = (seen: Seen) => seen.players.find(player => player.me)!;
+const vote = (tab: Tab, game: number) => tab.page.locator(".card").nth(game).click();
+const tap = (tab: Tab, game: number) => tab.page.locator(".card").nth(game).tap();
+const playing = (tab: Tab, game: number) => tab.waitToSee(`a round of ${NAMES[game]}`, s => s.phase === "play" && s.game === game && s.round !== null, 25_000);
+const cards = (tab: Tab) => tab.waitToSee("the cards", s => s.phase === "vote" && s.round === null);
+const hint = (tab: Tab) => tab.page.locator("#hint").innerText();
+/** Every word on the page that can be read now. */
+const words = (tab: Tab) => tab.page.locator("body").innerText();
+
+/** Waits until this tab is in a room. The relay doesn't always answer, and then this tries again, as a player would. */
+async function inRoom(tab: Tab): Promise<void> {
+  const sorry = /Couldn't reach the server|has no space right now/;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await tab.waitForPanel(new RegExp(`of 4 players here|${sorry.source}`), 40_000);
+    if (!sorry.test(await tab.panel())) return;
+    console.log(`  the relay didn't answer: ${(await tab.panel()).split("\n")[0]}`);
+    tab.errors.length = 0;
+    await tab.page.waitForTimeout(2000);
+    await tab.press("Try again");
+  }
+  await tab.waitForPanel(/of 4 players here/);
+}
+async function openRoom(tab: Tab): Promise<void> {
+  await tab.press("Start a room");
+  await inRoom(tab);
+}
+
+/** Opens a room in the first tab and joins it with one for each other device. Everyone sees everyone before it returns. */
+async function party(tabs: Tab[], first: BrowserContextOptions | undefined, ...others: (BrowserContextOptions | undefined)[]): Promise<string> {
+  const a = await Tab.open(url, GPU, first);
+  tabs.push(a);
+  await a.waitForPanel(/playing alone/);
+  await openRoom(a);
+  const link = await a.page.getByLabel("Link to this room").inputValue();
+  assert.match(link, /\?join=[A-Z0-9]{6}$/);
+  // One after the other, so that the seats are in this order.
+  for (const device of others) {
+    const tab = await Tab.open(link, GPU, device);
+    tabs.push(tab);
+    await inRoom(tab);
+    await Promise.all(tabs.map(each => each.waitForPanel(new RegExp(`${tabs.length} of 4 players here`))));
+    await Promise.all(tabs.map(each => each.waitToSee("everyone", s => s.players.length === tabs.length)));
+  }
+  return link;
+}
+const closeAll = (tabs: Tab[]) => Promise.all(tabs.map(tab => tab.close()));
+const noErrors = (tabs: Tab[]) => assert.deepEqual(tabs.flatMap(tab => tab.errors), []);
+
+/** A computer and a phone vote, land in the same game, play it to its end, agree on it and come back to the cards. */
+async function throughout(game: number, using: With): Promise<void> {
   const tabs: Tab[] = [];
   try {
-    const a = await Tab.open(url);
-    tabs.push(a);
-    await a.waitForPanel(/flying alone/);
-    await a.press("Start a room");
-    await a.waitForPanel(/1 of 4 players here/);
-    const phone = await Tab.open(await a.page.getByLabel("Link to this room").inputValue(), GPU, PHONE);
-    tabs.push(phone);
-    await phone.waitForPanel(/2 of 4 players here/);
-    await phone.waitToSee("its player", s => s.me !== null && s.others.length === 1);
-    const up = phone.page.getByRole("button", { name: "Fly up" });
-    assert(!await up.isVisible(), "the controls show before a touch");
-    await phone.page.touchscreen.tap(90, 400);
-    await up.waitFor();
-    assert.match(await phone.page.locator("#help").innerText(), /^Left thumb/);
-    assert.equal(await phone.page.evaluate(() => document.pointerLockElement), null);
+    await party(tabs, undefined, PHONE);
+    const [computer, phone] = tabs as [Tab, Tab];
+    assert.match(await words(computer), game === ENGINES ? /Space bar or mouse button/ : /Arrow keys/);
+    assert.match(await words(phone), game === ENGINES ? /Hold the screen/ : /Tilt your phone/);
+    const pictures = await phone.page.locator(".card img").evaluateAll(all => (all as HTMLImageElement[]).map(image => [image.naturalWidth, image.alt.length > 20]));
+    assert.deepEqual(pictures, [[768, true], [768, true], [768, true]]);
+    await phone.hold(HELD, 0);
+    await vote(computer, game);
+    const counting = await phone.waitToSee("the computer's vote", s => s.players[0]!.vote === game && s.left > 0);
+    assert(counting.left > 600, `one vote of two leaves ${counting.left} ticks`);
+    assert.equal(await phone.page.locator(".card").nth(game).getByRole("img", { name: "Pink", exact: true }).count(), 1);
+    if (shot("countdown")) await computer.picture(shot(`countdown-${game}`) as string);
+    await tap(phone, game);
+    await computer.waitToSee("both votes, and 3 seconds at most", s => s.players.every(player => player.vote === game) && s.left > 0 && s.left <= 180);
+    const started = await Promise.all([playing(computer, game), playing(phone, game)]);
+    await Promise.all(tabs.map(tab => tab.waitToSee("both jobs", s => s.players.map(player => player.job).join() === "1,2")));
+    assert.equal(started[0].room, started[1].room);
 
-    const center = async (name: string) => {
-      const box = (await phone.page.getByRole("button", { name }).boundingBox())!;
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    };
-    const upAt = await center("Fly up"), before = (await phone.waitToSee("rest", s => s.me !== null)).me!, view = await phone.asks();
-    const thumb = { id: 1, x: 90, y: 600 }, look = { id: 2, x: 250, y: 400 }, rise = { id: 3, ...upAt };
-    await phone.touch(thumb, look, rise);
-    await phone.touch({ ...thumb, y: 500 }, { ...look, x: 290 }, rise);
-    const asked = await phone.asks();
-    assert.deepEqual([asked.forward, asked.right, asked.up, asked.fast], [1, 0, 1, false]);
-    assert(asked.yaw - view.yaw > 0.1, `the view turned ${asked.yaw - view.yaw}`);
-    const started = performance.now(), from = (await phone.see()).me!;
-    await phone.page.waitForTimeout(600);
-    const to = (await phone.see()).me!, speed = distance(to.at, from.at) / ((performance.now() - started) / 1000);
-    assert(speed > WALK_SPEED * 0.7 && speed < WALK_SPEED * 1.15, `three fingers fly at ${speed}`);
-    if (shot("phone")) await phone.picture(shot("phone") as string);
-    assert(to.at.y > before.at.y + 0.5, "it didn't rise");
-    assert(Math.hypot(to.at.x - before.at.x, to.at.z - before.at.z) > 0.5, "it didn't move along");
-    console.log(`  the phone flew at ${speed.toFixed(2)} with three fingers`);
-
-    const still = async (why: string) => {
-      const { forward, right, up, fast } = await phone.asks();
-      assert.deepEqual([forward, right, up, fast], [0, 0, 0, false], why);
-    };
-    await phone.cancelTouch();
-    await still("a cancelled touch goes on");
-    await phone.page.waitForTimeout(300);
-    const stopped = (await phone.see()).me!;
-    await a.waitToSee("the phone where it stopped", s => matches(s.others[0], stopped));
-    await phone.page.waitForTimeout(200);
-    assert(matches((await phone.see()).me!, stopped), "it moves after a cancelled touch");
-
-    const fast = { id: 1, ...await center("Fly faster") };
-    await phone.touch(fast);
-    assert.equal((await phone.asks()).fast, true);
-    await phone.touch({ ...fast, y: fast.y - 150 });
-    await still("a finger that slid off a button holds it");
-    await phone.touch();
-
-    for (const [why, leave] of [
-      ["turning the phone", () => phone.page.setViewportSize({ width: 740, height: 360 })],
-      ["leaving the page", () => phone.page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); })],
-    ] as const) {
-      await phone.touch({ id: 1, x: 60, y: 300 });
-      await phone.touch({ id: 1, x: 60, y: 240 }, { id: 2, ...await center("Fly down") });
-      assert.deepEqual((await phone.asks()).up, -1);
-      await leave();
-      await phone.page.waitForTimeout(100);
-      await still(`${why} leaves a control held`);
-      await phone.touch({ id: 1, x: 70, y: 230 }, { id: 2, x: 600, y: 200 });
-      await still(`fingers from before ${why} still fly`);
-      await phone.touch();
+    const finishes = Promise.all([drive(computer, "keys", undefined, 90_000), drive(phone, using, undefined, 90_000)]);
+    finishes.catch(() => {});
+    if (shot("round")) {
+      await computer.page.waitForTimeout(5000);
+      await Promise.all([computer.picture(shot(`round-${game}-computer`) as string), phone.picture(shot(`round-${game}-phone`) as string)]);
     }
+    const [one, two] = await finishes;
+    assert.equal(one.phase, "result");
+    assert(one.round!.done && two.round!.done);
+    for (const what of ["ticks", "setbacks", "progress"] as const) assert.equal(one.round![what], two.round![what], `the screens differ in ${what}`);
+    console.log(`  ${NAMES[game]}: keys and ${using} finished in ${(one.round!.ticks / 60).toFixed(1)} s with ${one.round!.setbacks} setbacks`);
+    await computer.page.waitForTimeout(500);
+    const clock = await computer.page.locator("#result time").innerText();
+    assert.match(clock, /^\d:\d\d$/);
+    assert.equal(clock, await phone.page.locator("#result time").innerText());
+    if (shot("result")) await Promise.all([computer.picture(shot(`result-${game}-computer`) as string), phone.picture(shot(`result-${game}-phone`) as string)]);
 
-    await phone.touch({ id: 1, x: 90, y: 300 });
-    await phone.page.keyboard.press("KeyW");
-    assert(await up.isVisible(), "a key hides the controls under a finger");
-    await phone.touch();
-    await phone.page.keyboard.press("KeyW");
-    assert(!await up.isVisible(), "the controls stay when the keys are used");
-    assert.match(await phone.page.locator("#help").innerText(), /WASD/);
-    assert.deepEqual(tabs.flatMap(tab => tab.errors), []);
+    for (const seen of await Promise.all(tabs.map(cards))) assert(seen.players.every(player => player.vote === -1 && player.job === 0), "old votes are left");
+    assert.equal(await computer.page.locator(".card").nth(game).getByText("Play again").isVisible(), true);
+    assert.equal(await computer.page.locator(".again:visible").count(), 1);
+    noErrors(tabs);
+
+    const room = one.room, of = (type: Line["type"]) => logged().filter(line => "room" in line ? line.room === room && line.type === type : line.type === type && pages.has(line.page));
+    const pages = new Set(logged().filter(line => "room" in line && line.room === room).map(line => line.page));
+    await waitForLog("the round's end", line => line.type === "finished" && pages.has(line.page));
+    await waitForLog("a summary", line => line.type === "summary" && line.room === room);
+    assert.equal(of("voted").length, 2);
+    for (const type of ["chosen", "round_started", "finished"] as const) assert.equal(of(type).length, 1, `${type} is logged ${of(type).length} times`);
+    assert.equal(of("role").length, 2);
+    const held = of("control").map(line => line.type === "control" && line.control);
+    assert.deepEqual(held.sort(), (game === ENGINES ? ["button", "keys"] : ["keys", using === "tilt" ? "tilt" : "drag"]).sort());
   } finally {
-    await Promise.all(tabs.map(tab => tab.close()));
+    await closeAll(tabs);
   }
 }
 
-/** On a phone either way up, with each thing the panel can show, everything is on the screen and nothing covers another. */
-async function layout(): Promise<void> {
+/** Two games with a vote each: every screen shows the same tiebreak, and then the same game. */
+async function tie(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    await party(tabs, undefined, PHONE);
+    const [a, b] = tabs as [Tab, Tab];
+    // The keyboard votes too, and a vote can be changed.
+    await a.page.keyboard.press("2");
+    await b.waitToSee("a vote by key", s => s.players[0]!.vote === ENGINES);
+    await a.page.keyboard.press("1");
+    await b.waitToSee("the changed vote", s => s.players[0]!.vote === MARBLE);
+    await tap(b, SHADOW);
+    const lit = tabs.map(() => new Set<number>());
+    const [one, two] = await Promise.all(tabs.map(async (tab, i) => {
+      await tab.waitToSee("a tie", s => s.phase === "tie");
+      if (shot("tie")) void tab.picture(shot(`tie-${i ? "phone" : "computer"}`) as string).catch(() => {});
+      let last: Seen;
+      do {
+        last = await tab.see();
+        if (last.phase === "tie") lit[i]!.add(last.lit);
+        await tab.page.waitForTimeout(15);
+      } while (last.phase === "tie");
+      return last;
+    })) as [Seen, Seen];
+    for (const games of lit) assert.deepEqual([...games].sort(), [MARBLE, SHADOW]);
+    assert.equal(one.game, two.game);
+    assert(one.game === MARBLE || one.game === SHADOW);
+    await waitForLog("the tiebreak", line => line.type === "chosen" && line.tie);
+    // One of two is half of them.
+    await a.press("Back to games");
+    await Promise.all(tabs.map(cards));
+    await waitForLog("going back", line => line.type === "back_to_games" && line.asked === 1);
+    noErrors(tabs);
+  } finally {
+    await closeAll(tabs);
+  }
+}
+
+/** A round goes on with everyone who is there, whoever comes and goes. */
+async function comeAndGo(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const link = await party(tabs, undefined, undefined);
+    const [a, b] = tabs as [Tab, Tab];
+    // The vote of someone who leaves goes, and with the last one the countdown.
+    const guest = await Tab.open(link, GPU, PHONE);
+    tabs.push(guest);
+    await inRoom(guest);
+    await guest.waitToSee("three players", s => s.players.length === 3);
+    await tap(guest, ENGINES);
+    await a.waitToSee("the countdown", s => s.left > 0);
+    await guest.leave();
+    await a.waitToSee("no countdown", s => s.players.length === 2 && s.left === 0 && s.players.every(player => player.vote === -1));
+
+    await Promise.all([vote(a, MARBLE), vote(b, MARBLE)]);
+    await Promise.all([playing(a, MARBLE), playing(b, MARBLE)]);
+    const late = await Tab.open(link, GPU, PHONE);
+    tabs.push(late);
+    await inRoom(late);
+    await late.waitToSee("the round, with a gate", s => s.phase === "play" && s.players.map(player => player.job).join() === "1,2,4", 25_000);
+    await a.waitToSee("the late player's gate", s => s.players.map(player => player.job).join() === "1,2,4");
+    assert.match(await hint(late), /Hold the screen anywhere/);
+    await late.touch({ id: 1, x: 100, y: 300 });
+    await a.waitToSee("the gate held open", s => s.players[2]!.left);
+    if (shot("three")) await Promise.all([a.picture(shot("three-players-computer") as string), late.picture(shot("three-players-phone") as string)]);
+    await late.touch();
+
+    await b.leave();
+    await late.waitToSee("the forward tilt taken over", s => s.players.length === 2 && me(s).job === 2);
+    assert.match(await late.page.locator("#changed").innerText(), /Your job is now: forward and back/);
+    if (shot("changed")) await late.picture(shot("job-changed") as string);
+    await a.waitToSee("the same jobs", s => s.players.map(player => player.job).join() === "1,2");
+    await late.leave();
+    await a.waitToSee("both tilts", s => s.players.length === 1 && me(s).job === 3);
+    // The two gates have nobody, and one player finishes the round.
+    const end = await drive(a, "keys", s => s.round !== null && s.round.progress >= 1, 60_000);
+    assert(end.round!.progress >= 1, "alone, the ball didn't reach the first checkpoint");
+    noErrors([a, late]);
+  } finally {
+    await closeAll(tabs);
+  }
+}
+
+/** One player without a room holds every control, on a phone that can only be touched. */
+async function alone(): Promise<void> {
   const tab = await Tab.open(url, GPU, PHONE);
   try {
-    await tab.waitForPanel(/flying alone/);
-    const check = async (state: string) => {
-      for (const [width, height] of [[360, 740], [740, 360]] as const) {
-        await tab.page.setViewportSize({ width, height });
-        const name = `${state} ${width}x${height}`;
-        await tab.page.touchscreen.tap(width / 2 + 10, height / 2 + 20);
-        await tab.page.getByRole("button", { name: "Fly up" }).waitFor();
-        if (shot(name)) await tab.page.screenshot({ path: shot(name) as string });
-        const boxes = await tab.page.evaluate(() => [...document.querySelectorAll("#room, #stick, #buttons button, #help")].map(e => {
-          const { left, top, right, bottom } = e.getBoundingClientRect();
-          return { what: e.id || e.textContent!, left, top, right, bottom };
-        }));
-        assert.equal(boxes.length, 6);
-        for (const box of boxes) {
-          assert(box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height, `${name}: ${box.what} is off the screen`);
-          assert(box.right - box.left >= 44 && (box.bottom - box.top >= 44 || box.what === "help"), `${name}: ${box.what} is too small`);
-          for (const other of boxes) {
-            assert(box === other || box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top,
-              `${name}: ${box.what} covers ${other.what}`);
-          }
-        }
-      }
-    };
-    const small = await tab.page.locator("#room button").evaluateAll(all => all.filter(b => b.getBoundingClientRect().height < 44).length);
-    assert.equal(small, 0, "a button of the panel is too small");
-    await check("alone");
-    await tab.page.getByRole("button", { name: "Start a room" }).tap();
-    await tab.waitForPanel(/1 of 4 players here/);
-    await check("room");
-    await tab.page.getByRole("button", { name: "Copy link" }).tap();
-    await tab.waitForPanel(/Link copied|didn't allow/);
+    await tab.waitForPanel(/playing alone/);
+    await tap(tab, SHADOW);
+    await playing(tab, SHADOW);
+    await tab.waitToSee("both axes", s => me(s).job === 3);
+    const end = await drive(tab, "touch", undefined, 60_000);
+    assert(end.round!.done);
+    assert.equal(end.round!.progress, 3);
+    console.log(`  alone, dragging: three pictures in ${(end.round!.ticks / 60).toFixed(1)} s`);
+    await cards(tab);
+    // And both engines, one with each half of the screen.
+    await tap(tab, ENGINES);
+    await playing(tab, ENGINES);
+    await tab.touch({ id: 1, x: 60, y: 400 });
+    assert.deepEqual(await tab.asks(), { x: 0, y: 0, left: true, right: false });
+    await tab.touch({ id: 1, x: 60, y: 400 }, { id: 2, x: 300, y: 400 });
+    await tab.waitToSee("the ship in the air", s => s.round!.y > 1.2);
+    assert.deepEqual(await tab.asks(), { x: 0, y: 0, left: true, right: true });
+    await tab.cancelTouch();
+    noErrors([tab]);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** Every reason for having no tilt has its own words, and dragging works in each. */
+async function tilting(): Promise<void> {
+  const phones: Record<string, { before?: () => void; expect: RegExp; log?: string }> = {
+    refused: { expect: /wasn't allowed on this phone\. Drag/, log: "refused", before: () => {
+      Object.assign(DeviceOrientationEvent, { requestPermission: async () => { (window as any).tapped = navigator.userActivation.isActive; return "denied"; } });
+    } },
+    failed: { expect: /went wrong\. Drag/, log: "failed", before: () => {
+      Object.assign(DeviceOrientationEvent, { requestPermission: async () => { (window as any).tapped = navigator.userActivation.isActive; throw new DOMException("No tap", "NotAllowedError"); } });
+    } },
+    silent: { expect: /sends no readings\. Drag/, log: "silent" },
+  };
+  await Promise.all(Object.entries(phones).map(async ([name, { before, expect, log }]) => {
+    const tab = await Tab.open(url, GPU, PHONE, before);
+    try {
+      await tab.waitForPanel(/playing alone/);
+      assert.match(await words(tab), /Tilt your phone/);
+      await tap(tab, MARBLE);
+      await playing(tab, MARBLE);
+      await tab.page.locator("#notice").filter({ hasText: expect }).waitFor({ timeout: 5000 });
+      if (before) assert.equal(await tab.page.evaluate(() => (window as any).tapped), true, "the phone wasn't asked in the tap");
+      assert.match(await hint(tab), /Drag/);
+      assert(!await tab.page.locator("#allow, #level").first().isVisible());
+      if (shot("tilt")) await tab.picture(shot(`tilt-${name}`) as string);
+      await tab.touch({ id: 1, x: 180, y: 400 });
+      await tab.touch({ id: 1, x: 290, y: 400 });
+      await tab.waitToSee("the ball dragged right", s => s.round!.vx > 0.3);
+      assert.deepEqual(await tab.asks(), { x: 1, y: 0, left: false, right: true });
+      await tab.touch();
+      await waitForLog(`tilt ${log}`, line => line.type === "tilt_problem" && line.problem === log);
+      noErrors([tab]);
+    } finally {
+      await tab.close();
+    }
+  }));
+}
+
+/** An iPhone asks when it votes for a tilt game. One that didn't vote gets a button. A computer never reads of tilting. */
+async function asked(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const link = await party(tabs, undefined), computer = tabs[0]!;
+    const phone = await Tab.open(link, GPU, PHONE, () => {
+      Object.assign(DeviceOrientationEvent, { requestPermission: async () => { (window as any).asks = ((window as any).asks ?? 0) + Number(navigator.userActivation.isActive);
+        window.dispatchEvent(new Event("blur")); // the question takes the focus, and not every phone says that it is back
+        return "granted";
+      } });
+    });
+    tabs.push(phone);
+    await inRoom(phone);
+    await phone.waitToSee("both", s => s.players.length === 2);
+    const quiet = async () => assert.doesNotMatch((await words(computer)).replaceAll(/Tilt the board together/g, ""), /tilt|phone/i, "a computer reads of tilting");
+    await quiet();
+    await phone.hold(HELD, 0);
+    await vote(computer, MARBLE);
+    // Only the computer votes, so the count goes on to its end.
+    await playing(phone, MARBLE);
+    await quiet();
+    assert.equal(await phone.page.evaluate(() => (window as any).asks), undefined, "the phone was asked without a tap");
+    const allow = phone.page.getByRole("button", { name: "Tap to use tilt" });
+    await allow.waitFor();
+    assert.match(await words(phone), /asks before it lets the game/);
+    if (shot("ask")) await phone.picture(shot("tilt-ask") as string);
+    await allow.tap();
+    await phone.page.getByRole("button", { name: "Level" }).waitFor();
+    assert.equal(await phone.page.evaluate(() => (window as any).asks), 1);
+    assert(!await allow.isVisible());
+    assert.match(await hint(phone), /Tilt forward and back/);
+    await phone.hold(HELD - 20, 0);
+    await computer.waitToSee("the phone tilted forward", s => s.players[1]!.y > 0.95);
+    // As it is held now is level.
+    await phone.page.getByRole("button", { name: "Level" }).tap();
+    await computer.waitToSee("the phone level again", s => s.players[1]!.y === 0);
+
+    // The same lean on its side, once the screen has turned.
+    await phone.turn(true);
+    await phone.hold(0, -HELD + 20); // its left side is down now, and the top of the screen is raised as before
+    await phone.page.waitForTimeout(500);
+    assert(Math.abs((await phone.asks()).y) < 0.1, `turned, it asks for ${JSON.stringify(await phone.asks())}`);
+    await phone.hold(0, -HELD + 40);
+    await computer.waitToSee("the turned phone tilted forward", s => s.players[1]!.y > 0.95);
+    noErrors(tabs);
+  } finally {
+    await closeAll(tabs);
+  }
+}
+
+/** Nothing stays held when the player can't mean it any more. */
+async function lettingGo(): Promise<void> {
+  const tab = await Tab.open(url, GPU, PHONE);
+  try {
+    await tab.waitForPanel(/playing alone/);
+    await tap(tab, MARBLE);
+    await playing(tab, MARBLE);
+    await tab.page.locator("#notice").waitFor(); // no tilt in the way
+    const nothing = { x: 0, y: 0, left: false, right: false };
+    // The page hears a moment later that the screen has turned.
+    const still = (why: string) => until(async () => isDeepStrictEqual(await tab.asks(), nothing), 1000, async () => `nothing held: ${why}, ${JSON.stringify(await tab.asks())}`);
+    for (const [why, leave] of [
+      ["a cancelled touch", () => tab.cancelTouch()],
+      ["leaving the window", () => tab.page.evaluate(() => { window.dispatchEvent(new Event("blur")); })],
+      ["hiding the page", () => tab.page.evaluate(() => { window.dispatchEvent(new Event("pagehide")); })],
+      ["turning the phone", () => tab.turn(true)],
+      ["the end of the round", async () => { await tab.touch({ id: 1, x: 150, y: 200 }); await tab.page.evaluate(() => window.game.sim.entities(window.game.Player)[0]!.askBack(true)); await cards(tab); }],
+    ] as const) {
+      await tab.touch();
+      await tab.touch({ id: 1, x: 100, y: 200 });
+      await tab.touch({ id: 1, x: 10, y: 140 });
+      const held = await tab.asks();
+      assert(held.x === -1 && held.y > 0.5 && held.left, `before ${why}: ${JSON.stringify(held)}`);
+      await leave();
+      await still(`${why} leaves a control held`);
+    }
+    noErrors([tab]);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** A player loses the connection mid-round, is told, and comes back to the same room as a new player. */
+async function cutOff(): Promise<void> {
+  const tab = await Tab.open(url);
+  try {
+    await tab.waitForPanel(/playing alone/);
+    await openRoom(tab);
+    await vote(tab, MARBLE);
+    const { room } = await playing(tab, MARBLE);
+    await tab.page.waitForTimeout(500);
+
+    // The page freezes and a key is let go meanwhile, so the relay holds the key longer than the page did.
+    await tab.page.keyboard.down("KeyD");
+    await tab.page.waitForTimeout(500);
+    await tab.page.evaluate(() => {
+      const end = performance.now() + 700;
+      while (performance.now() < end);
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" }));
+    });
+    const summary = await waitForLog("a correction", line => line.type === "summary" && line.room === room && line.corrections > 0);
+    assert(summary.type === "summary");
+    console.log(`  a freeze moved the ball ${summary.furthest} units from where the page had guessed it`);
+    assert(summary.furthest > 0.02 && summary.furthest < 3, `the correction is ${summary.furthest}`);
+    await tab.page.keyboard.up("KeyD");
     await tab.disconnect();
     await tab.waitForPanel(/connection to the room was lost/);
-    await check("lost");
+    assert(await tab.page.getByRole("button", { name: "Try again" }).isVisible(), "the round covers what went wrong");
+    if (shot("lost")) await tab.picture(shot("connection-lost") as string);
+    await tab.reconnect();
+    await tab.press("Try again");
+    await tab.waitToSee("the same room", s => s.room === room && s.players.length === 1);
+    await waitForLog("the room lost", line => line.type === "room_lost" && line.room === room);
+    await waitForLog("the room again", line => line.type === "room_rejoined" && line.room === room);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** At each size everything is on the screen, large enough, and covers nothing else. */
+async function layout(phone: boolean): Promise<void> {
+  const tab = await Tab.open(url, GPU, phone ? PHONE : { viewport: { width: 1280, height: 800 } });
+  const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #level, #allow, #mine, .worker";
+  async function check(state: string, selector: string): Promise<void> {
+    if (!phone) return checkSize(state, selector, 1280, 800);
+    await checkSize(state, selector, 360, 740);
+    await tab.turn(true);
+    await tab.page.waitForTimeout(300);
+    await checkSize(state, selector, 740, 360);
+    await tab.turn(false);
+    await tab.page.waitForTimeout(300);
+  }
+  async function checkSize(state: string, selector: string, width: number, height: number): Promise<void> {
+    const name = `${state}-${width}x${height}`;
+    const colors = await tab.picture(shot(name) as string | undefined);
+    // Behind the cards there is little to see.
+    assert(colors > (selector === inVote ? 10 : 300), `${name}: the canvas has only ${colors} colors`);
+    const boxes = await tab.page.locator(selector).evaluateAll(all => all.filter(e => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === "fixed").map(e => {
+      const { left, top, right, bottom } = e.getBoundingClientRect();
+      return { what: e.id || (e as HTMLElement).innerText.replaceAll("\n", " "), button: e.tagName === "BUTTON", left, top, right, bottom };
+    }));
+    assert(boxes.length > 2);
+    for (const box of boxes) {
+      assert(box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5, `${name}: ${box.what} is off the screen`);
+      if (box.button) assert(box.right - box.left >= 44 && box.bottom - box.top >= 43.5, `${name}: ${box.what} is too small`);
+      for (const other of boxes) {
+        assert(box === other || box.right <= other.left + 0.5 || other.right <= box.left + 0.5 || box.bottom <= other.top + 0.5 || other.bottom <= box.top + 0.5,
+          `${name}: ${box.what} covers ${other.what}`);
+      }
+    }
+  }
+  try {
+    await tab.waitForPanel(/playing alone/);
+    await check("cards-alone", inVote);
+    await openRoom(tab);
+    await check("cards-room", inVote);
+    await tab.page.getByRole("button", { name: "Copy link" }).click();
+    await tab.waitForPanel(/Link copied|didn't allow/);
+    if (phone) await tab.hold(HELD, 0);
+    for (const game of [MARBLE, ENGINES, SHADOW]) {
+      await vote(tab, game);
+      if (game === MARBLE) {
+        await tab.waitToSee("the countdown", s => s.left > 0);
+        await (phone ? checkSize("cards-countdown", inVote, 360, 740) : check("cards-countdown", inVote)); // no time to turn the phone
+      }
+      await playing(tab, game);
+      await tab.page.waitForTimeout(600);
+      await check(["marble", "engines", "shadow"][game]!, inRound);
+      await tab.press("Back to games");
+      await cards(tab);
+    }
+    noErrors([tab]);
+    await tab.disconnect();
+    await tab.waitForPanel(/connection to the room was lost/);
+    await check("cards-lost", inVote);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** A browser without WebGPU draws with WebGL 2, and a card whose picture doesn't load shows the game itself. */
+async function webgl(): Promise<void> {
+  const tab = await Tab.open(url, GPU, undefined,
+    () => { Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined }); });
+  try {
+    // Headless Chromium starts its graphics process again in its first second or two, and WebGL pages lose the graphics card then.
+    await tab.page.waitForTimeout(3000);
+    tab.errors.length = 0;
+    await tab.page.route("**/*.webp", route => route.abort());
+    await tab.page.reload();
+    await tab.waitForPanel(/playing alone/);
+    assert.match(await tab.page.evaluate(() => window.game.stage.graphics), /^WebGL 2/);
+    await until(async () => await tab.page.locator(".card img").count() === 0, 5000, async () => "the pictures to go");
+    assert(await tab.picture(shot("no-pictures") as string | undefined) > 300, "a card without its picture shows nothing");
+    tab.errors.length = 0; // Chromium's own words about the pictures
+    await vote(tab, MARBLE);
+    await playing(tab, MARBLE);
+    await tab.page.waitForTimeout(300);
+    assert(await tab.picture(shot("webgl-marble") as string | undefined) > 300);
+    noErrors([tab]);
   } finally {
     await tab.close();
   }
@@ -318,7 +530,7 @@ async function tunnel(): Promise<void> {
   await new Promise<void>(done => proxy.listen(0, "127.0.0.1", done));
   const tabs: Tab[] = [];
   const pageOf = async (tab: Tab, width: number) => {
-    await tab.waitForPanel(/flying alone/);
+    await tab.waitForPanel(/playing alone/);
     return (await waitForLog(`a page ${width} wide`, line => line.type === "opened" && line.width === width)).page;
   };
   try {
@@ -364,29 +576,53 @@ async function guarded(): Promise<void> {
 }
 
 const noInternet = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1";
-const checks: Record<string, () => Promise<void>> = {
-  "two players in one room": together,
-  "a connection lost mid-game": cutOff,
-  "flying with several fingers": touch,
-  "the controls on a phone": layout,
-  "a tunnel that drops": tunnel,
-  "the log is guarded": guarded,
-  "a code nobody has": () => refused(`${url}?join=ZZZZZ9`, /doesn't exist or has ended/),
-  "no way to the relay": () => refused(`${url}?join=ZZZZZ9`, /Couldn't reach the server that connects players/, [...GPU, noInternet]),
-  "no graphics card": () => covered(/found no graphics card/, ["--disable-gpu", "--disable-software-rasterizer"]),
+/** Each check, and how many browsers it opens at once. The long ones are first. */
+const checks: Record<string, readonly [browsers: number, check: () => Promise<void>]> = {
+  "marble, played through": [2, () => throughout(MARBLE, "tilt")],
+  "engines, played through": [2, () => throughout(ENGINES, "touch")],
+  "players who come and go": [3, comeAndGo],
+  "alone on a phone": [1, alone],
+  "shadow, played through": [2, () => throughout(SHADOW, "tilt")],
+  "a phone that has to ask for tilt": [2, asked],
+  "a phone without tilt": [3, tilting],
+  "every screen on a phone, upright and on its side": [1, () => layout(true)],
+  "every screen on a computer": [1, () => layout(false)],
+  "a tie": [2, tie],
+  "a connection lost mid-round": [1, cutOff],
+  "letting go": [1, lettingGo],
+  "no WebGPU and no pictures": [1, webgl],
+  "a tunnel that drops": [2, tunnel],
+  "the log is guarded": [0, guarded],
+  "a code nobody has": [1, () => refused(`${url}?join=ZZZZZ9`, /doesn't exist or has ended/)],
+  "no way to the relay": [1, () => refused(`${url}?join=ZZZZZ9`, /Couldn't reach the server that connects players/, [...GPU, noInternet])],
+  "no graphics card": [1, () => covered(/neither WebGPU nor WebGL 2/, ["--disable-gpu", "--disable-software-rasterizer", "--disable-webgl", "--disable-3d-apis"])],
 };
-const only = process.argv[2];
-let failures = 0;
-await Promise.all(Object.entries(checks).filter(([name]) => !only || name.includes(only)).map(async ([name, check]) => {
-  const started = performance.now();
-  try {
-    await check();
-    console.log(`ok    ${name} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
-  } catch (e) {
-    failures++;
-    console.error(`FAIL  ${name}\n`, e);
+/** More browsers than this at once slow each other down. */
+const MOST_BROWSERS = 10;
+
+const only = process.argv[2]; // a regular expression
+let failures = 0, open = 0;
+const waiting = Object.entries(checks).filter(([name]) => !only || new RegExp(only).test(name));
+const began = performance.now();
+await new Promise<void>(done => {
+  function next(): void {
+    if (!waiting.length && !open) return done();
+    for (let i = 0; i < waiting.length;) {
+      const [name, [browsers, check]] = waiting[i]!;
+      if (open && open + browsers > MOST_BROWSERS) { i++; continue; }
+      waiting.splice(i, 1);
+      // At least one, so that a check without a browser is waited for as well.
+      const took = Math.max(1, browsers), started = performance.now();
+      open += took;
+      void check().then(() => console.log(`ok    ${name} (${((performance.now() - started) / 1000).toFixed(1)} s)`), e => {
+        failures++;
+        console.error(`FAIL  ${name}\n`, e);
+      }).finally(() => { open -= took; next(); });
+    }
   }
-}));
+  next();
+});
+console.log(`${failures ? `${failures} failed` : "all passed"} in ${((performance.now() - began) / 1000).toFixed(0)} s`);
 await server.close();
 await rm(logs, { recursive: true });
 process.exit(failures ? 1 : 0);
