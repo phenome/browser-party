@@ -1,7 +1,7 @@
 // Opens the game in headless Chromium, one browser a player: a tab in the background stops drawing.
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type CDPSession, type Page } from "playwright-core";
 import type { PlayerInput } from "../src/input.ts";
 import type { Cube } from "../src/sim/cube.ts";
 import type { Player } from "../src/sim/player.ts";
@@ -19,6 +19,11 @@ declare global {
 
 export const GPU = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=vulkan", "--ignore-gpu-blocklist", "--disable-vulkan-surface"];
 
+export const PHONE: BrowserContextOptions = {
+  viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+};
+
 export type Spot = { x: number; y: number; z: number };
 /** Where a player is and the direction they face. */
 export interface Craft { at: Spot; facing: Spot }
@@ -28,6 +33,8 @@ export class Tab {
   readonly errors: string[] = [];
   readonly #browser: Browser;
   readonly page: Page;
+  #cdp: CDPSession | undefined;
+  #fingers: number[] = [];
 
   private constructor(browser: Browser, page: Page) {
     this.#browser = browser;
@@ -36,10 +43,10 @@ export class Tab {
     page.on("console", m => { if (m.type() === "error") this.errors.push(m.text()); });
   }
 
-  static async open(url: string, flags: readonly string[] = GPU): Promise<Tab> {
+  static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }): Promise<Tab> {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--headless=new", "--mute-audio", ...flags] });
     try {
-      const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
+      const page = await browser.newPage(device);
       const tab = new Tab(browser, page);
       await page.addInitScript(() => {
         window.links = [];
@@ -104,6 +111,28 @@ export class Tab {
     await until(async () => test(last = await this.see()), timeout, async () => `${what}. Last seen: ${JSON.stringify(last)}`);
     return last!;
   }
+
+  /** Puts these fingers on the screen, moves the ones that are there and lifts those left out. */
+  async touch(...fingers: { id: number; x: number; y: number }[]): Promise<void> {
+    this.#cdp ??= await this.page.context().newCDPSession(this.page);
+    const down = new Set(this.#fingers), stay = fingers.filter(f => down.has(f.id)), fresh = fingers.filter(f => !down.has(f.id));
+    const dispatch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: typeof fingers) =>
+      this.#cdp!.send("Input.dispatchTouchEvent", { type, touchPoints });
+    if (stay.length < down.size) await dispatch("touchEnd", stay);
+    if (stay.length) await dispatch("touchMove", stay);
+    for (let i = 0; i < fresh.length; i++) await dispatch("touchStart", [...stay, ...fresh.slice(0, i + 1)]);
+    this.#fingers = fingers.map(f => f.id);
+  }
+  /** What the system does when it takes a gesture for itself. */
+  async cancelTouch(): Promise<void> {
+    await this.#cdp!.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    this.#fingers = [];
+  }
+  /** What the controls ask for now. */
+  asks = () => this.page.evaluate(() => {
+    const { forward, right, up, fast, yaw, pitch } = window.game.input.read();
+    return { forward, right, up, fast, yaw, pitch };
+  });
 
   async hold(key: string, milliseconds: number): Promise<void> {
     await this.page.keyboard.down(key);

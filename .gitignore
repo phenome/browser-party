@@ -1,5 +1,6 @@
 /node_modules/
 /dist/
+/logs/
 /src/game/
 /src/purr.generated.d.ts
 /.env.local

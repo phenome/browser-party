@@ -10,6 +10,10 @@ import { showAlone, showBusy, showCount, showFailure, showFatal, showRoom } from
 import { HOSTING } from "./settings.ts";
 import { Cube } from "./sim/cube.ts";
 import { Player } from "./sim/player.ts";
+import { addTouchControls } from "./touch.ts";
+
+/** Reports the session to the dev server. The game plays on without it, and a build has none of it. */
+const log = import.meta.env.DEV ? await import("../devlog/page.ts").catch(() => undefined) : undefined;
 
 /** By seat: pink, cyan, lime and white, which the cube's sides aren't. */
 const COLORS: readonly Ship["color"][] = [[1, 0.2, 0.5], [0.1, 0.85, 0.9], [0.6, 1, 0.1], [0.9, 0.9, 0.9]];
@@ -22,7 +26,9 @@ function fail(error: unknown, otherwise: string): void {
   console.error(error);
   if (failed) return;
   failed = true;
-  showFatal(error instanceof Problem ? error.message : otherwise);
+  const message = error instanceof Problem ? error.message : otherwise;
+  showFatal(message);
+  if (import.meta.env.DEV) log?.fatal(`${message} ${error instanceof Problem ? "" : error}`);
   try { Session.leave(); } catch { /* it never got as far as a match */ }
 }
 
@@ -53,9 +59,13 @@ function manageRoom(): void {
     else page.searchParams.delete("join");
     history.replaceState(null, "", page); // so that reloading comes back to the same room
   }
-  function entered(result: RoomResult, retry: () => void): void {
-    if (!result.ok) return failure(result.failure, retry);
+  function entered(action: "open" | "join", result: RoomResult, retry: () => void): void {
+    if (!result.ok) {
+      if (import.meta.env.DEV) log?.roomFailed(action, code, result.said);
+      return failure(result.failure, retry);
+    }
     code = result.code;
+    if (import.meta.env.DEV) log?.roomEntered(action, code);
     setAddress(code);
     showRoom(page.href);
   }
@@ -64,11 +74,11 @@ function manageRoom(): void {
   }
   async function join(): Promise<void> {
     showBusy(`Joining room ${code}…`);
-    entered(await joinRoom(code), join);
+    entered("join", await joinRoom(code), join);
   }
   async function open(): Promise<void> {
     showBusy("Opening a room…");
-    entered(await openRoom(), open);
+    entered("open", await openRoom(), open);
   }
   function alone(): void {
     setAddress("");
@@ -76,7 +86,10 @@ function manageRoom(): void {
     showAlone(open);
   }
 
-  onRoomLost(why => failure(why, join));
+  onRoomLost((why, said) => {
+    if (import.meta.env.DEV) log?.roomLost(said);
+    failure(why, join);
+  });
   if (code) void join();
   else showAlone(open);
 }
@@ -87,10 +100,13 @@ async function main(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
   // First, so that a page that can't draw doesn't take a place in the room.
   const device = await openGpu(problem => fail(problem, problem.message));
+  if (import.meta.env.DEV) log?.graphics(device.adapterInfo);
   const draw = await createRenderer(canvas, device);
   const sim = await loadMatch(canvas);
   if (failed) return;
+  if (import.meta.env.DEV) log?.match(sim);
   const input = new PlayerInput(canvas);
+  addTouchControls(canvas, input);
   let eye = new Vec3(4, 3.5, 7);
   let arriving = true;
   input.face(eye, CUBE_CENTER);
@@ -106,6 +122,7 @@ async function main(): Promise<void> {
       if (arriving) input.face(eye, CUBE_CENTER);
       arriving = false;
     }
+    if (import.meta.env.DEV) log?.frame(input.controls, me?.position);
     showCount(Session.players.length);
     draw({
       view: { eye, yaw: input.controls.yaw, pitch: input.controls.pitch },

@@ -6,7 +6,12 @@ export interface RoomFailure {
   /** What can help: joining again, loading the page again (for a new version), or neither. */
   readonly retry: "join" | "reload" | "none";
 }
-export type RoomResult = { readonly ok: true; readonly code: string } | { readonly ok: false; readonly failure: RoomFailure };
+export type RoomResult = { readonly ok: true; readonly code: string } | {
+  readonly ok: false;
+  readonly failure: RoomFailure;
+  /** The reason in Cheetah's words. */
+  readonly said: string;
+};
 
 let inRoom = false;
 let asked = 0;
@@ -19,17 +24,19 @@ async function settle(request: Promise<SessionResult>): Promise<RoomResult> {
   inRoom = false;
   const result = await request;
   if (mine === asked) inRoom = result.ok;
-  return result.ok ? { ok: true, code: result.room } : { ok: false, failure: explain(result.reason, result.message) };
+  return result.ok ? { ok: true, code: result.room } : { ok: false, failure: explain(result.reason, result.message), said: words(result) };
 }
 
+const words = ({ reason, message }: { reason: DisconnectReason; message: string }) => message ? `${reason}: ${message}` : reason;
+
 /** Calls `listener` when a room this page was in is lost. A room that couldn't be opened or joined is the call's result. */
-export function onRoomLost(listener: (failure: RoomFailure) => void): void {
+export function onRoomLost(listener: (failure: RoomFailure, said: string) => void): void {
   Session.onDisconnected(({ reason, message }) => {
     if (!inRoom) return;
     inRoom = false;
     if (reason === "left") return;
     const failure = explain(reason, message);
-    listener(failure === UNREACHABLE ? LOST : failure);
+    listener(failure === UNREACHABLE ? LOST : failure, words({ reason, message }));
   });
 }
 

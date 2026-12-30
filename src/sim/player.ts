@@ -52,11 +52,12 @@ export class Player extends Simulated {
     return Quat.axisAngle(Vec3.up, -yaw).mul(Quat.axisAngle(Vec3.right, limited));
   }
 
-  /** Where a player at `from` is after `dt` seconds. */
+  /** Where a player at `from` is after `dt` seconds. A stick pushed halfway gives half the speed, and nothing more than all of it. */
   static move(from: Vec3, look: Quat, forward: f32, right: f32, up: f32, fast: boolean, dt: f32): Vec3 {
     const wish = look.rotate(new Vec3(right, 0, -forward)).add(new Vec3(0, up, 0));
     const speed = fast ? FAST_SPEED : WALK_SPEED;
-    const to = from.add(wish.normalized().scale(speed * dt));
+    const amount = Math.min(1, new Vec3(right, up, forward).length());
+    const to = from.add(wish.normalized().scale(speed * amount * dt));
     return new Vec3(to.x, Math.max(MIN_HEIGHT, to.y), to.z);
   }
 }
