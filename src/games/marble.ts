@@ -1,19 +1,23 @@
 import picture from "../art/marble.webp";
 import { Marble, MARBLE } from "../sim/marble.ts";
+import { t } from "../words/index.ts";
 import type { Game } from "./game.ts";
+
+const words = t.marble;
 
 export const marble: Game<Marble> = {
   id: MARBLE,
-  name: "Shared Marble",
-  goal: "Tilt the board together and roll the ball to the flag",
+  key: "marble",
+  name: words.name,
+  goal: words.goal,
   controls: [
-    { way: "sideways", name: "Left and right" }, { way: "forward", name: "Forward and back" },
-    { way: "press", name: "First gate" }, { way: "press", name: "Second gate" },
+    { way: "sideways", name: words.controls[0]! }, { way: "forward", name: words.controls[1]! },
+    { way: "press", name: words.controls[2]! }, { way: "press", name: words.controls[3]! },
   ],
   picture,
-  pictureAlt: "A wooden labyrinth with a steel ball, two holes, a pink gate, a cyan gate and a lime flag",
+  pictureAlt: words.picture,
   round: Marble,
   view: async () => new (await import("./marble-view.ts")).MarbleView(),
-  setbacks: ["fall", "falls"],
-  progress: round => `Checkpoint ${round.progress} of ${Marble.checkpoints.length / 2 - 1}`,
+  summary: words.summary,
+  progress: round => words.checkpoint(round.progress, Marble.checkpoints.length / 2 - 1),
 };

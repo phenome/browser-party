@@ -109,7 +109,7 @@ export class Tab {
   reconnect = () => this.page.evaluate(() => { window.offline = false; });
 
   panel = () => this.page.locator("#room").innerText();
-  press = (name: string) => this.page.getByRole("button", { name }).click();
+  press = (name: string) => this.page.getByRole("button", { name, exact: true }).click();
 
   async waitForPanel(words: RegExp, timeout = 30_000): Promise<void> {
     await until(async () => words.test(await this.panel()), timeout, async () => `the panel to say ${words}. It says: ${await this.panel()}`);

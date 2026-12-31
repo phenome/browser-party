@@ -9,7 +9,7 @@ bun install
 bun run dev         # http://localhost:5173
 bun run logs        # what happened in the latest session on the dev server
 bun run test        # the vote, the jobs, each game played by scripted players, tilting, the log, in a few seconds
-bun run test:tabs   # players in real browsers, some of them phones, in a minute and a half
+bun run test:tabs   # players in real browsers, some of them phones, in two minutes
 bun run build       # type check and production build, in dist/
 ```
 
@@ -17,13 +17,17 @@ It needs [Bun](https://bun.sh), Node 24.22 or newer (Vite runs on it) and a brow
 
 ## Playing
 
-Press **Start a room** and send the link. Everyone taps a game, or presses its number. The first vote starts 15 seconds, and once everybody has voted there are 3 left. A tie is broken at random. **Back to games** ends a round when half the players press it.
+Press **Share** on a phone or **Copy link** on a computer, and send the link. That opens the room, so there is none before somebody wants one, and the link can be sent at once. Everyone taps a game, or presses its number. The first vote starts 15 seconds, and once everybody has voted there are 3 left. A tie is broken at random. **Back to games** ends a round when half the players press it.
 
 | Game | Together | On a phone | On a computer |
 |---|---|---|---|
 | Shared Marble | One tilts the board left and right, one forward and back, and the third and fourth open the gates | Tilt, or drag. Hold the screen for a gate | Arrow keys or W A S D. Hold Space or the mouse button for a gate |
 | One Engine Each | Each has an engine of the ship, and land it on the pad with the lights | Hold the screen | Hold Space or the mouse button |
 | Shadow Match | One turns the blocks left and right, one up and down, and the third rolls them, until the shadow fills the outline | Tilt, or drag | Arrow keys or W A S D |
+
+A link keeps working. If its room has ended, the first to follow it opens a new one with the same code, and the others find them there. A page that loses its connection goes back to its room by itself, and a phone does so when the player comes back from another app.
+
+The page is in English, or in Brazilian Portuguese if the browser asks for Portuguese first.
 
 With more players than controls, two share one at half the strength each. With fewer, a player holds two, or the gates stay open. Whoever joins during a round gets a job at once, and the job of whoever leaves goes to someone else.
 
@@ -34,7 +38,7 @@ However the phone is held as a round starts is level, and **Level** sets it agai
 A game is three files and a line:
 
 1. `src/sim/<game>.ts`: its rules. A class under `Round` with a number of its own, which says how many controls there are and moves the one object everybody shares.
-2. `src/games/<game>.ts`: its name, its goal and its controls, which every page needs from the start.
+2. `src/games/<game>.ts`: its controls and its picture, which every page needs from the start. Its name and all its other words are in `src/words/`, once for each language.
 3. `src/games/<game>-view.ts`: its models, and how a round is drawn. A page loads it when somebody votes for the game, so import it only there.
 4. The line in `src/games/index.ts`.
 
@@ -80,7 +84,8 @@ WebGPU and tilting need HTTPS. The match runs on several threads if the site sen
 | `src/hands.ts` | keyboard, mouse and fingers |
 | `src/tilt.ts` | tilting the phone |
 | `src/hints.ts` | what a player is told to do, for the device they hold |
-| `src/room.ts` | opening, joining and losing a room, and what each failure says |
+| `src/room.ts` | opening, joining and losing a room, and why it failed |
+| `src/words/` | every word a player reads, in English and Portuguese. `index.html` picks the language |
 | `src/screen.ts` | the cards, the words around a round, the room panel and the error page |
 | `src/sounds.ts` | the sounds, made in the browser |
 | `src/main.ts` | puts them together |

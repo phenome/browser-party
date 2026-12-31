@@ -29,6 +29,8 @@ export interface View<R> {
 export interface Game<R extends Round = Round> {
   /** Its number in the match. */
   readonly id: number;
+  /** Where its words are. */
+  readonly key: "marble" | "engines" | "shadow";
   readonly name: string;
   /** What to do, in a few words. */
   readonly goal: string;
@@ -41,8 +43,8 @@ export interface Game<R extends Round = Round> {
   readonly round: abstract new () => R;
   /** Loads what draws it, and builds its models. */
   view(): Promise<View<R>>;
-  /** What the round's setbacks are called, one and many. Nothing if it has none. */
-  readonly setbacks?: readonly [string, string];
+  /** What is said about a finished round next to its time. */
+  summary(setbacks: number): string;
   /** How far the players are, in a few words. */
   progress(round: R): string;
 }

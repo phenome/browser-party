@@ -1,19 +1,23 @@
 import picture from "../art/engines.webp";
 import { ENGINES, Ship } from "../sim/engines.ts";
+import { t } from "../words/index.ts";
 import type { Game } from "./game.ts";
+
+const words = t.engines;
 
 export const engines: Game<Ship> = {
   id: ENGINES,
-  name: "One Engine Each",
-  goal: "Fly together and land gently on the pad with the lights",
-  controls: [{ way: "press", name: "Left engine" }, { way: "press", name: "Right engine" }],
+  key: "engines",
+  name: words.name,
+  goal: words.goal,
+  controls: [{ way: "press", name: words.controls[0]! }, { way: "press", name: words.controls[1]! }],
   picture,
-  pictureAlt: "A small ship with a pink and a cyan engine over a round pad with lights",
+  pictureAlt: words.picture,
   round: Ship,
   view: async () => new (await import("./engines-view.ts")).EnginesView(),
-  setbacks: ["bang", "bangs"],
+  summary: words.summary,
   progress: round => {
     const far = Math.round(Ship.pads.at(-2)! - round.position.x);
-    return Math.abs(far) < 2 ? "Land here" : far > 0 ? `Pad: ${far} to go →` : `← Pad: ${-far} back`;
+    return Math.abs(far) < 2 ? words.land : far > 0 ? words.ahead(far) : words.behind(-far);
   },
 };

@@ -1,7 +1,9 @@
-/** A failure whose message is written for the player. */
+import { t, type Words } from "./words/index.ts";
+
+/** A failure that has words for the player. */
 export class Problem extends Error {
-  constructor(message: string, cause?: unknown) {
-    super(message, { cause });
+  constructor(readonly what: keyof Words["fatal"], cause?: unknown) {
+    super(t.fatal[what], { cause });
     this.name = "Problem";
   }
 }

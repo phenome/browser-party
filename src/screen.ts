@@ -1,14 +1,12 @@
 // Everything on the page that isn't drawn by a game: the room panel, the cards, what a round shows, and the error page.
 import type { Control, Game } from "./games/game.ts";
-import type { RoomFailure } from "./room.ts";
+import type { Trouble } from "./room.ts";
 import { badge, SEATS } from "./seats.ts";
 import { MAX_PLAYERS } from "./settings.ts";
 import type { Insets } from "./view/toys.ts";
+import { t } from "./words/index.ts";
 
 const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const panel = find("#room");
-let count: HTMLElement | undefined;
-
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, name = "", ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
   if (name) made.className = name;
@@ -19,12 +17,6 @@ function say(at: HTMLElement, words: string): void {
   if (at.textContent !== words) at.textContent = words;
 }
 
-/** `urgent` keeps the panel on the screen during a round. */
-function show(urgent: boolean, ...children: HTMLElement[]): void {
-  count = undefined;
-  panel.classList.toggle("urgent", urgent);
-  panel.replaceChildren(...children);
-}
 const text = (words: string) => element("p", "", words);
 
 function button(label: string, press: () => void): HTMLButtonElement {
@@ -37,43 +29,99 @@ function button(label: string, press: () => void): HTMLButtonElement {
   return b;
 }
 
-export const showBusy = (words: string) => show(true, text(words));
-
-export function showAlone(startRoom: () => void): void {
-  show(false, text("You're playing alone. Start a room to invite friends."), button("Start a room", startRoom));
+/** Puts the words on the page that never change, in the player's language. index.html has the ones needed before that. */
+export function translatePage(): void {
+  for (const [selector, words] of [["#loading", t.round.loading], ["#allow", t.round.allowTilt], ["#level", t.round.level]] as const) say(find(selector), words);
+  for (const [selector, words] of [["#view", t.gameView], ["#clock", t.vote.clock], ["#people", t.vote.people], ["#mute", t.sound], ["#jobs", t.round.jobs]] as const) {
+    find(selector).setAttribute("aria-label", words);
+  }
 }
 
-export function showRoom(link: string): void {
-  const field = element("input");
-  field.readOnly = true;
-  field.value = link;
-  field.setAttribute("aria-label", "Link to this room");
-  field.addEventListener("focus", () => field.select());
-  const copied = text("Send this link to your friends.");
-  const copy = button("Copy link", async () => {
+/** The panel about the room: how to invite friends, who is there, and what went wrong. */
+export class RoomPanel {
+  readonly #panel = find("#room");
+  readonly #status = text("");
+  readonly #field = element("input");
+  readonly #buttons: HTMLElement;
+  readonly #note = text("");
+  /** A phone sends the link to an app. Elsewhere it is copied. */
+  readonly #shares = typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
+  #counts = false;
+
+  /** `link` gives the link to the room, and is asked for it in a tap. If there is no room yet, it makes one. */
+  constructor(readonly link: () => string) {
+    this.#field.readOnly = true;
+    this.#field.setAttribute("aria-label", t.room.link);
+    this.#field.addEventListener("focus", () => this.#field.select());
+    const copy = button(t.room.copy, () => void this.#copy());
+    this.#buttons = element("div", "link", this.#field, ...(this.#shares ? [button(t.room.share, () => void this.#share())] : []), copy);
+  }
+
+  // The browser only shares and copies in the tap itself, so nothing may be waited for before that.
+  async #share(): Promise<void> {
+    const url = this.link();
     try {
-      await navigator.clipboard.writeText(link);
-      say(copied, "Link copied.");
+      await navigator.share({ title: t.title, text: t.room.message, url });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return; // the player closed the list of apps
+      console.warn("Sharing was refused:", e);
+      await this.#copy();
+    }
+  }
+  async #copy(): Promise<void> {
+    const url = this.link();
+    try {
+      await navigator.clipboard.writeText(url);
+      this.note(t.room.copied);
     } catch (e) {
       console.warn("Copying was refused:", e);
-      say(copied, "The browser didn't allow copying. The link is selected: press Ctrl+C, or ⌘C on a Mac.");
-      field.focus();
-      field.select();
+      this.note(t.room.selected);
+      this.#field.value = url;
+      this.#field.hidden = false;
+      this.#field.focus();
+      this.#field.select();
     }
-  });
-  const players = text("");
-  show(false, players, element("div", "link", field, copy), copied);
-  count = players;
-}
+  }
 
-/** Says how many are in the room. Does nothing while the panel shows something else. */
-export function showCount(players: number): void {
-  if (count) say(count, `${players} of ${MAX_PLAYERS} players here`);
-}
+  /** `urgent` keeps the panel on the screen during a round. */
+  #show(urgent: boolean, ...children: HTMLElement[]): void {
+    this.#counts = false;
+    this.#panel.classList.toggle("urgent", urgent);
+    // Putting back what is there would take the focus from it.
+    if (children.length !== this.#panel.childNodes.length || children.some((child, i) => child !== this.#panel.childNodes[i])) this.#panel.replaceChildren(...children);
+  }
+  #invite(status: string): void {
+    this.#show(false, this.#status, this.#buttons, this.#note);
+    say(this.#status, status);
+  }
 
-export function showFailure(failure: RoomFailure, retry: () => void, playAlone: () => void): void {
-  const alone = button("Play alone", playAlone);
-  show(true, text(failure.message), element("div", "choices", ...(failure.retry === "none" ? [alone] : [button("Try again", retry), alone])));
+  note(words: string): void {
+    say(this.#note, words);
+    this.#note.hidden = !words;
+  }
+  /** There is no room yet, and the link makes one. */
+  start(note = ""): void {
+    this.#field.hidden = true;
+    this.#invite(t.room.start);
+    this.note(note);
+  }
+  /** The link can be sent already. */
+  opening(): void { this.#invite(t.room.opening); }
+  room(link: string): void {
+    this.#field.value = link;
+    if (!this.#shares) this.#field.hidden = false; // a phone has little space, and its button is enough
+    this.#invite("");
+    this.#counts = true;
+  }
+  /** Says how many are in the room, while the panel is about that. */
+  count(players: number): void {
+    if (this.#counts) say(this.#status, t.room.count(players, MAX_PLAYERS));
+  }
+  busy(words: string): void { this.#show(true, text(words)); }
+  failure(trouble: Trouble, retry: () => void, playAlone: () => void): void {
+    const alone = button(t.room.alone, playAlone);
+    this.#show(true, text(t.trouble[trouble]), element("div", "choices", ...(trouble === "notSetUp" ? [alone] : [button(t.room.retry, retry), alone])));
+  }
 }
 
 /** Covers the whole page: the game can't go on. */
@@ -88,7 +136,7 @@ function badges(row: HTMLElement, seats: readonly number[], mine: number | undef
   const key = `${seats.join()} ${mine}`;
   if (row.dataset.seats === key) return;
   row.dataset.seats = key;
-  row.replaceChildren(...seats.map(seat => element("span", "who", badge(seat), ...(seat === mine ? ["You"] : []))));
+  row.replaceChildren(...seats.map(seat => element("span", "who", badge(seat), ...(seat === mine ? [t.you] : []))));
 }
 
 export interface Voter { readonly seat: number; readonly vote: number; readonly me: boolean }
@@ -114,7 +162,7 @@ export class Cards {
 
   constructor(games: readonly Game[], vote: (game: Game) => void) {
     this.#cards = games.map((game, i) => {
-      const window = element("span", "window"), hint = element("span", "hint"), votes = element("span", "votes"), again = element("span", "again", "Play again");
+      const window = element("span", "window"), hint = element("span", "hint"), votes = element("span", "votes"), again = element("span", "again", t.vote.again);
       if (game.picture) {
         const image = element("img");
         image.src = game.picture;
@@ -145,7 +193,7 @@ export class Cards {
     const { players, seconds, tied, lit, settled, last } = shown;
     const me = players.find(player => player.me)?.seat;
     const winner = this.#cards.find(({ game }) => game.id === lit)?.game.name;
-    say(this.#title, settled ? `${winner} it is!` : tied.length ? "A tie! Picking one…" : "Pick a game");
+    say(this.#title, settled && winner ? t.vote.winner(winner) : tied.length ? t.vote.tie : t.vote.title);
     say(this.#clock, seconds === undefined ? "" : String(seconds));
     this.#clock.hidden = seconds === undefined;
     badges(this.#people, players.map(player => player.seat), me);
@@ -217,7 +265,7 @@ export class RoundScreen {
       this.#shown = key;
       this.#meters = [];
       this.#jobs.replaceChildren(...jobs.map((job, i) => element("div", job.me ? "worker me" : "worker",
-        badge(job.seat), element("span", "name", job.me ? "You" : SEATS[job.seat]!.name),
+        badge(job.seat), element("span", "name", job.me ? t.you : SEATS[job.seat]!.name),
         ...job.controls.map(control => {
           const dot = element("i"), meter = element("span", `meter ${control.way}`, element("em", "", ICONS[control.way]), dot);
           meter.title = control.name;
@@ -245,7 +293,7 @@ export class RoundScreen {
     say(find("#progress"), words);
   }
   back(asked: number, needed: number, mine: boolean): void {
-    say(this.#back, asked ? `Back to games ${asked}/${needed}` : "Back to games");
+    say(this.#back, asked ? t.round.backAsked(asked, needed) : t.round.back);
     this.#back.setAttribute("aria-pressed", String(mine));
   }
   /** What is wrong with tilting, whether a tap can allow it, and whether it can be levelled. */
@@ -282,7 +330,7 @@ export function showResult(result: { game: string; seconds: number; note: string
   const box = find("#result");
   box.hidden = !result;
   if (!result) return;
-  say(find("#result b"), `${result.game}: done!`);
+  say(find("#result b"), t.round.done(result.game));
   say(find("#result time"), clock(result.seconds));
   say(find("#result span"), result.note);
 }

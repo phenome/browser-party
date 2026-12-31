@@ -103,6 +103,7 @@
     #clock { flex: none; width: 40px; height: 40px; }
     #vote #room { display: grid; justify-self: stretch; text-align: center; }
     #room .choices { justify-content: center; }
+    #room .link button:first-of-type { flex: 1; }
     #top { grid-template-columns: auto 1fr; }
     #goal { grid-column: 1 / -1; grid-row: 2; }
     #score { justify-self: end; }
@@ -133,44 +134,50 @@
   #error { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; padding: 24px; background: var(--ink); text-align: center; white-space: pre-line; font-size: 17px; }
   [hidden] { display: none !important; }
 </style>
-<canvas id="view" aria-label="The game"></canvas>
+<canvas id="view"></canvas>
 <main id="vote">
   <header>
     <h1 id="title" aria-live="polite">Loading…</h1>
-    <span id="clock" role="timer" aria-label="Seconds left to vote" hidden></span>
-    <span id="people" aria-label="Who is here"></span>
-    <button type="button" id="mute" aria-label="Sound">♪</button>
+    <span id="clock" role="timer" hidden></span>
+    <span id="people"></span>
+    <button type="button" id="mute" aria-label="♪">♪</button>
   </header>
   <div id="cards"></div>
   <section id="room" aria-live="polite"><p>Loading…</p></section>
 </main>
 <div id="round" hidden>
   <div id="top">
-    <button type="button" id="back" tabindex="-1">Back to games</button>
+    <button type="button" id="back" tabindex="-1"></button>
     <p id="goal"></p>
     <p id="score"><span id="time"></span><span id="progress"></span></p>
   </div>
   <p id="changed" role="status" hidden></p>
-  <p id="loading" role="status" hidden>Getting the game ready…</p>
+  <p id="loading" role="status" hidden></p>
   <div id="result" role="status" hidden><b></b><time></time><span></span></div>
   <div id="bottom">
     <p id="notice" role="status" hidden></p>
     <div id="actions">
-      <button type="button" id="allow" tabindex="-1" hidden>Tap to use tilt</button>
-      <button type="button" id="level" tabindex="-1" hidden>Level</button>
+      <button type="button" id="allow" tabindex="-1" hidden></button>
+      <button type="button" id="level" tabindex="-1" hidden></button>
     </div>
     <div id="mine"><p id="job"></p><p id="hint"></p></div>
-    <div id="jobs" aria-label="Who does what"></div>
+    <div id="jobs"></div>
   </div>
 </div>
 <div id="error" role="alert" hidden></div>
-<noscript><p id="error">This game needs JavaScript, which is turned off in this browser.</p></noscript>
+<noscript><p id="error">This game needs JavaScript, which is turned off in this browser.<br><span lang="pt-BR">Este jogo precisa de JavaScript, que está desligado neste navegador.</span></p></noscript>
 <script>
-  // Runs even when the game's own script can't.
+  // Runs even when the game's own script can't, so it picks the language: the first one the player reads that the game has.
+  // src/words/ has the rest of the words.
+  const portuguese = /^pt/i.test((navigator.languages ?? []).find(language => /^(en|pt)\b/i.test(language)))
+  if (portuguese) {
+    document.documentElement.lang = 'pt-BR'
+    for (const words of document.querySelectorAll('#title, #room p')) words.textContent = 'Carregando…'
+  }
   addEventListener('error', e => {
     if (e.target?.tagName !== 'SCRIPT') return
     const box = document.getElementById('error')
-    box.textContent = "Couldn't load the game's files. Check your internet connection, then reload."
+    box.textContent = portuguese ? 'Não deu para carregar os arquivos do jogo. Confira sua internet e recarregue a página.' : "Couldn't load the game's files. Check your internet connection, then reload."
     box.hidden = false
   }, true)
 </script>

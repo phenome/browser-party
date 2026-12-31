@@ -35,7 +35,7 @@ async function load(game: Game): Promise<View<Round>> {
     try {
       return await game.view();
     } catch (cause) {
-      if (attempt === TRIES) throw new Problem("Couldn't load this game. Check your internet connection, then reload.", cause);
+      if (attempt === TRIES) throw new Problem("drawing", cause);
       await new Promise(resolve => setTimeout(resolve, PAUSE));
     }
   }
@@ -49,10 +49,10 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
   try {
     // Three.js draws with WebGPU, and with WebGL 2 where the browser has no WebGPU.
     renderer = new WebGPURenderer({ canvas, antialias: true, powerPreference: "high-performance", forceWebGL });
-    renderer.onDeviceLost = info => onProblem(new Problem("The connection to the graphics card was lost. Reload to start again.", info));
+    renderer.onDeviceLost = info => onProblem(new Problem("graphicsLost", info));
     await renderer.init();
   } catch (cause) {
-    throw new Problem("This browser can't draw the game: it has neither WebGPU nor WebGL 2.\nUpdate the browser, or check that hardware acceleration is on.", cause);
+    throw new Problem("noGraphics", cause);
   }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -71,7 +71,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
       await renderer.compileAsync(view.scene, view.camera);
       slot.view = view;
     }).catch(failure => {
-      console.warn(`${game.name} can't be drawn:`, failure);
+      console.warn(`${game.key} can't be drawn:`, failure);
       slot.failure = failure;
     });
   }

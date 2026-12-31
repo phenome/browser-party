@@ -1,6 +1,6 @@
 // The pictures of Shadow Match. A # is a block of the sculpture. src/sim/shadow.ts counts them.
 
-export interface Picture { readonly name: string; readonly rows: readonly string[] }
+export interface Picture { readonly name: "heart" | "fish" | "house"; readonly rows: readonly string[] }
 
 export const PICTURE_LIST: readonly Picture[] = [
   { name: "heart", rows: [

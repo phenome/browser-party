@@ -9,12 +9,17 @@ import { isDeepStrictEqual } from "node:util";
 import type { BrowserContextOptions } from "playwright-core";
 import { createServer } from "vite";
 import { readLine, type Line } from "../devlog/events.ts";
+import { newCode } from "../src/room.ts";
 import { drive, HELD, type With } from "./drive.ts";
 import { GPU, PHONE, Tab, until, type Seen } from "./browser.ts";
+import { en, type Words } from "../src/words/en.ts";
+import { ptBR } from "../src/words/pt-BR.ts";
 
 const shot = (name: string) => process.env.PICTURES && `${process.env.PICTURES}/${name}.png`;
 const [MARBLE, ENGINES, SHADOW] = [0, 1, 2];
 const NAMES = ["Shared Marble", "One Engine Each", "Shadow Match"];
+/** What the panel says before there is a room. */
+const START = /Send them the link/;
 
 const logs = process.env.LOGS = await mkdtemp(resolve("node_modules/.session-log-")); // in the project, as the real one is. vite.config.ts reads it
 const logged = (): Line[] => readdirSync(logs).flatMap(name => readFileSync(join(logs, name), "utf8").trim().split("\n")).map(line => {
@@ -33,13 +38,13 @@ const server = await createServer({ logLevel: "warn", server: { host: "127.0.0.1
 await server.listen();
 const url = server.resolvedUrls!.local[0]!;
 
-/** Opens an address whose room can't be entered, checks the words, and then plays alone. */
-async function refused(address: string, words: RegExp, flags: readonly string[] = GPU): Promise<void> {
-  const tab = await Tab.open(address, flags);
+/** Without the internet no room can be entered. The page says so, and one can play alone. */
+async function offline(): Promise<void> {
+  const tab = await Tab.open(`${url}?join=ZZZZZ9`, [...GPU, noInternet]);
   try {
-    await tab.waitForPanel(words, 40_000);
+    await tab.waitForPanel(/Couldn't reach the server that connects players/, 40_000);
     await tab.press("Play alone");
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     await tab.waitToSee("a match alone", s => s.players.length === 1 && s.players[0]!.me);
   } finally {
     await tab.close();
@@ -70,7 +75,12 @@ async function inRoom(tab: Tab): Promise<void> {
   const sorry = /Couldn't reach the server|has no space right now/;
   for (let attempt = 0; attempt < 3; attempt++) {
     await tab.waitForPanel(new RegExp(`of 4 players here|${sorry.source}`), 40_000);
-    if (!sorry.test(await tab.panel())) return;
+    if (!sorry.test(await tab.panel())) {
+      // The page may have tried more than once, and Cheetah has its own words for each time.
+      const kept = tab.errors.filter(words => !/couldn't (open|join) the match|status of (404|409)/.test(words));
+      tab.errors.splice(0, tab.errors.length, ...kept);
+      return;
+    }
     console.log(`  the relay didn't answer: ${(await tab.panel()).split("\n")[0]}`);
     tab.errors.length = 0;
     await tab.page.waitForTimeout(2000);
@@ -79,7 +89,7 @@ async function inRoom(tab: Tab): Promise<void> {
   await tab.waitForPanel(/of 4 players here/);
 }
 async function openRoom(tab: Tab): Promise<void> {
-  await tab.press("Start a room");
+  await tab.press("Copy link");
   await inRoom(tab);
 }
 
@@ -87,7 +97,7 @@ async function openRoom(tab: Tab): Promise<void> {
 async function party(tabs: Tab[], first: BrowserContextOptions | undefined, ...others: (BrowserContextOptions | undefined)[]): Promise<string> {
   const a = await Tab.open(url, GPU, first);
   tabs.push(a);
-  await a.waitForPanel(/playing alone/);
+  await a.waitForPanel(START);
   await openRoom(a);
   const link = await a.page.getByLabel("Link to this room").inputValue();
   assert.match(link, /\?join=[A-Z0-9]{6}$/);
@@ -249,7 +259,7 @@ async function comeAndGo(): Promise<void> {
 async function alone(): Promise<void> {
   const tab = await Tab.open(url, GPU, PHONE);
   try {
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     await tap(tab, SHADOW);
     await playing(tab, SHADOW);
     await tab.waitToSee("both axes", s => me(s).job === 3);
@@ -287,7 +297,7 @@ async function tilting(): Promise<void> {
   await Promise.all(Object.entries(phones).map(async ([name, { before, expect, log }]) => {
     const tab = await Tab.open(url, GPU, PHONE, before);
     try {
-      await tab.waitForPanel(/playing alone/);
+      await tab.waitForPanel(START);
       assert.match(await words(tab), /Tilt your phone/);
       await tap(tab, MARBLE);
       await playing(tab, MARBLE);
@@ -363,7 +373,7 @@ async function asked(): Promise<void> {
 async function lettingGo(): Promise<void> {
   const tab = await Tab.open(url, GPU, PHONE);
   try {
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     await tap(tab, MARBLE);
     await playing(tab, MARBLE);
     await tab.page.locator("#notice").waitFor(); // no tilt in the way
@@ -391,11 +401,11 @@ async function lettingGo(): Promise<void> {
   }
 }
 
-/** A player loses the connection mid-round, is told, and comes back to the same room as a new player. */
+/** A player loses the connection mid-round, and comes back to the same room as a new player, or is told why not. */
 async function cutOff(): Promise<void> {
   const tab = await Tab.open(url);
   try {
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     await openRoom(tab);
     await vote(tab, MARBLE);
     const { room } = await playing(tab, MARBLE);
@@ -414,23 +424,120 @@ async function cutOff(): Promise<void> {
     console.log(`  a freeze moved the ball ${summary.furthest} units from where the page had guessed it`);
     assert(summary.furthest > 0.02 && summary.furthest < 3, `the correction is ${summary.furthest}`);
     await tab.page.keyboard.up("KeyD");
+    // For a moment: the page comes back by itself.
     await tab.disconnect();
-    await tab.waitForPanel(/connection to the room was lost/);
+    await tab.waitForPanel(/Going back to the room/);
+    await tab.reconnect();
+    await inRoom(tab);
+    await tab.waitToSee("the same room", s => s.room === room && s.players.length === 1);
+    await waitForLog("the room again", line => line.type === "room_rejoined" && line.room === room);
+    // For longer: the player is told.
+    await tab.disconnect();
+    await tab.waitForPanel(/Couldn't reach the server/, 40_000);
     assert(await tab.page.getByRole("button", { name: "Try again" }).isVisible(), "the round covers what went wrong");
     if (shot("lost")) await tab.picture(shot("connection-lost") as string);
     await tab.reconnect();
     await tab.press("Try again");
-    await tab.waitToSee("the same room", s => s.room === room && s.players.length === 1);
+    await inRoom(tab);
+    await tab.waitToSee("the same room again", s => s.room === room && s.players.length === 1);
     await waitForLog("the room lost", line => line.type === "room_lost" && line.room === room);
-    await waitForLog("the room again", line => line.type === "room_rejoined" && line.room === room);
+  } finally {
+    await tab.close();
+  }
+}
+
+/** Gives a page the phone's list of apps, which headless Chromium hasn't. `shared` has what was sent, and whether it was in a tap. */
+const canShare = () => {
+  Object.assign(navigator, { share: async (what: ShareData) => { (window as any).shared = { ...what, tapped: navigator.userActivation.isActive }; } });
+};
+
+/** A phone sends its link before the room is open, and whoever follows it, however early, lands with the first player. */
+async function sharing(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const phone = await Tab.open(url, GPU, PHONE, canShare);
+    tabs.push(phone);
+    await phone.waitForPanel(START);
+    assert.equal(new URL(phone.page.url()).search, "", "there is a room before anybody wants one");
+    assert.equal((await phone.see()).room, "");
+    assert.equal(await phone.page.locator("#room button").first().innerText(), "Share");
+    await phone.page.getByRole("button", { name: "Share", exact: true }).tap();
+    const shared = await phone.page.evaluate(() => (window as any).shared) as ShareData & { tapped: boolean };
+    assert(shared.tapped, "the phone only shares in a tap");
+    assert.match(shared.url!, /\?join=[A-Z2-9]{6}$/);
+    await tap(phone, ENGINES); // while the room opens
+    const friend = await Tab.open(shared.url!, GPU);
+    tabs.push(friend);
+    await Promise.all(tabs.map(inRoom));
+    const [one, two] = await Promise.all(tabs.map(tab => tab.waitToSee("both", s => s.players.length === 2))) as [Seen, Seen];
+    assert.equal(one.room, new URL(shared.url!).searchParams.get("join"));
+    assert.equal(two.room, one.room);
+    await Promise.all(tabs.map(tab => playing(tab, ENGINES))); // the vote came along
+    await waitForLog("the room", line => line.type === "room_opened" && line.room === one.room);
+
+    // Coming back from the other app without a connection, the page finds its room again before it is looked at for long.
+    noErrors(tabs);
+    await phone.page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => (window as any).behind });
+      (window as any).behind = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await phone.disconnect();
+    await phone.waitForPanel(/Going back to the room/);
+    await phone.page.waitForTimeout(1500);
+    assert(!logged().some(line => line.type === "room_failed" && line.room === one.room), "the page tried behind the other app");
+    await phone.reconnect();
+    await phone.page.evaluate(() => { (window as any).behind = false; document.dispatchEvent(new Event("visibilitychange")); });
+    await inRoom(phone);
+    await phone.waitToSee("the same room", s => s.room === one.room);
+  } finally {
+    await closeAll(tabs);
+  }
+}
+
+/** Two friends follow a link whose room is gone, at once, and are in one new room with the same link. A broken link has no room. */
+async function oldLink(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const code = newCode(), link = `${url}?join=${code}`;
+    tabs.push(...await Promise.all([Tab.open(link), Tab.open(link, GPU, PHONE)]));
+    await Promise.all(tabs.map(inRoom));
+    await Promise.all(tabs.map(tab => tab.waitToSee("both in the room of the link", s => s.room === code && s.players.length === 2)));
+    const told = await Promise.all(tabs.map(async tab => /this is a new one/.test(await tab.panel())));
+    assert.equal(told.filter(Boolean).length, 1, "the one who opened the room is told, and the other found it open");
+    const [first] = tabs as [Tab];
+    await first.page.goto(`${url}?join=K7QF`);
+    await first.waitForPanel(/That link isn't complete/);
+    assert.match(await first.panel(), START);
+    assert.equal(new URL(first.page.url()).search, "");
+  } finally {
+    await closeAll(tabs);
+  }
+}
+
+/** The first of the player's languages that the game has, and English if it has none. */
+async function languages(): Promise<void> {
+  const tab = await Tab.open("about:blank");
+  try {
+    for (const [read, words] of [[["pt-BR", "en"], ptBR], [["pt"], ptBR], [["es-AR", "pt-BR", "en-US"], ptBR], [["en-GB", "pt-BR"], en], [["fr-FR"], en]] as const) {
+      const context = await tab.page.context().browser()!.newContext();
+      const page = await context.newPage();
+      await page.addInitScript(read => Object.defineProperty(Navigator.prototype, "languages", { get: () => read }), [...read]);
+      await page.goto(url);
+      await page.locator("#title").filter({ hasText: words.vote.title }).waitFor({ timeout: 20_000 });
+      assert.equal(await page.evaluate(() => document.documentElement.lang), words === ptBR ? "pt-BR" : "en");
+      assert.match(await page.locator("body").innerText(), new RegExp(words.marble.name));
+      await context.close();
+    }
   } finally {
     await tab.close();
   }
 }
 
 /** At each size everything is on the screen, large enough, and covers nothing else. */
-async function layout(phone: boolean): Promise<void> {
-  const tab = await Tab.open(url, GPU, phone ? PHONE : { viewport: { width: 1280, height: 800 } });
+async function layout(phone: boolean, t: Words = en): Promise<void> {
+  const language = t === en ? "" : "-pt";
+  const tab = await Tab.open(url, GPU, { ...(phone ? PHONE : { viewport: { width: 1280, height: 800 } }), locale: t === en ? "en-US" : "pt-BR" }, phone ? canShare : undefined);
   const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #level, #allow, #mine, .worker";
   async function check(state: string, selector: string): Promise<void> {
     if (!phone) return checkSize(state, selector, 1280, 800);
@@ -442,7 +549,7 @@ async function layout(phone: boolean): Promise<void> {
     await tab.page.waitForTimeout(300);
   }
   async function checkSize(state: string, selector: string, width: number, height: number): Promise<void> {
-    const name = `${state}-${width}x${height}`;
+    const name = `${state}${language}-${width}x${height}`;
     const colors = await tab.picture(shot(name) as string | undefined);
     // Behind the cards there is little to see.
     assert(colors > (selector === inVote ? 10 : 300), `${name}: the canvas has only ${colors} colors`);
@@ -461,12 +568,14 @@ async function layout(phone: boolean): Promise<void> {
     }
   }
   try {
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(new RegExp(t.room.start.replace("?", "\\?")));
+    assert.equal(await tab.page.title(), t.title);
     await check("cards-alone", inVote);
-    await openRoom(tab);
+    await tab.press(phone ? t.room.share : t.room.copy);
+    await tab.waitForPanel(new RegExp(t.room.count(1, 4)), 40_000);
     await check("cards-room", inVote);
-    await tab.page.getByRole("button", { name: "Copy link" }).click();
-    await tab.waitForPanel(/Link copied|didn't allow/);
+    await tab.press(t.room.copy);
+    await until(async () => { const says = await tab.panel(); return says.includes(t.room.copied) || says.includes(t.room.selected); }, 5000, async () => "the link to be copied");
     if (phone) await tab.hold(HELD, 0);
     for (const game of [MARBLE, ENGINES, SHADOW]) {
       await vote(tab, game);
@@ -477,12 +586,12 @@ async function layout(phone: boolean): Promise<void> {
       await playing(tab, game);
       await tab.page.waitForTimeout(600);
       await check(["marble", "engines", "shadow"][game]!, inRound);
-      await tab.press("Back to games");
+      await tab.press(t.round.back);
       await cards(tab);
     }
     noErrors([tab]);
     await tab.disconnect();
-    await tab.waitForPanel(/connection to the room was lost/);
+    await tab.waitForPanel(new RegExp(t.trouble.unreachable.slice(0, 30)), 40_000);
     await check("cards-lost", inVote);
   } finally {
     await tab.close();
@@ -499,7 +608,7 @@ async function webgl(): Promise<void> {
     tab.errors.length = 0;
     await tab.page.route("**/*.webp", route => route.abort());
     await tab.page.reload();
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     assert.match(await tab.page.evaluate(() => window.game.stage.graphics), /^WebGL 2/);
     await until(async () => await tab.page.locator(".card img").count() === 0, 5000, async () => "the pictures to go");
     assert(await tab.picture(shot("no-pictures") as string | undefined) > 300, "a card without its picture shows nothing");
@@ -524,7 +633,7 @@ async function start(): Promise<void> {
     await tab.page.waitForTimeout(3000); // see webgl()
     const frames = await tab.watch(async () => {
       await tab.page.reload();
-      await tab.waitForPanel(/playing alone/);
+      await tab.waitForPanel(START);
       await tab.page.waitForTimeout(500);
     });
     assert(frames.length > 3, `only ${frames.length} pictures of the start`);
@@ -602,7 +711,7 @@ async function tunnel(): Promise<void> {
   await new Promise<void>(done => proxy.listen(0, "127.0.0.1", done));
   const tabs: Tab[] = [];
   const pageOf = async (tab: Tab, width: number) => {
-    await tab.waitForPanel(/playing alone/);
+    await tab.waitForPanel(START);
     return (await waitForLog(`a page ${width} wide`, line => line.type === "opened" && line.width === width)).page;
   };
   try {
@@ -667,8 +776,11 @@ const checks: Record<string, readonly [browsers: number, check: () => Promise<vo
   "a drawing that comes late": [2, lateDrawing],
   "a tunnel that drops": [2, tunnel],
   "the log is guarded": [0, guarded],
-  "a code nobody has": [1, () => refused(`${url}?join=ZZZZZ9`, /doesn't exist or has ended/)],
-  "no way to the relay": [1, () => refused(`${url}?join=ZZZZZ9`, /Couldn't reach the server that connects players/, [...GPU, noInternet])],
+  "every screen on a phone, in Portuguese": [1, () => layout(true, ptBR)],
+  "sharing from a phone": [2, sharing],
+  "a link to a room that ended": [2, oldLink],
+  "the player's language": [1, languages],
+  "no way to the relay": [1, offline],
   "no graphics card": [1, () => covered(/neither WebGPU nor WebGL 2/, ["--disable-gpu", "--disable-software-rasterizer", "--disable-webgl", "--disable-3d-apis"])],
 };
 /** More browsers than this at once slow each other down. */
