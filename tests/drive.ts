@@ -22,17 +22,17 @@ export async function drive(tab: Tab, using: With, stop: (seen: Seen) => boolean
     if (performance.now() > end) throw new Error(`The round didn't end in ${most / 1000} s: ${JSON.stringify(seen)}`);
     if (seen.phase !== "play" || !seen.round || !me) { await sleep(LOOK_MS); continue; }
     if (using === "tilt" && !pilot && seen.game !== 1) {
-      // The first reading of the round is level, so nobody tilts before it.
+      // How the phone is held as the round starts is level, so nobody tilts before that.
       await tab.hold(HELD, 0);
       if (await tab.page.evaluate(() => window.game.hands.tilt.state) !== "on") { await sleep(LOOK_MS); continue; }
     }
     pilot ??= PILOTS[seen.game]!(0.06);
     const wish = (control: number) => has(me.job, control) ? pilot!(seen.round!, control) : 0;
-    const buttons = seen.game === 1 ? [0, 1].filter(control => has(me.job, control)) : seen.game === 0 ? [2, 3].filter(control => has(me.job, control)) : [];
+    const buttons = seen.game === 1 ? [0, 1].filter(control => has(me.job, control)) : [];
     if (buttons.length) {
       const pressed = buttons.filter(control => wish(control) > 0), alone = buttons.length > 1;
       if (using === "keys") await tab.keys(...pressed.map(control => alone ? (control ? "ArrowRight" : "ArrowLeft") : "Space"));
-      else await tab.touch(...pressed.map(control => ({ id: control, x: width * (control % 2 ? 0.75 : 0.25), y: height * 0.55 })));
+      else await tab.touch(...pressed.map(control => ({ id: control, x: width * (control ? 0.75 : 0.25), y: height * 0.55 })));
     } else {
       const x = wish(0) + (seen.game === 2 ? wish(2) : 0), y = wish(1);
       if (using === "tilt") await tab.hold(HELD - degrees(y), degrees(x) / Math.cos(HELD * Math.PI / 180));

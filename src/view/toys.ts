@@ -72,6 +72,12 @@ export function paint(material: MeshStandardMaterial, color: ColorRepresentation
   material.emissiveIntensity = glow;
 }
 
+/** Takes what was built for the last map off the scene and frees it. The materials stay, since others use them. */
+export function clearAway(group: Group): void {
+  group.traverse(one => { if (one instanceof Mesh) one.geometry.dispose(); });
+  group.clear();
+}
+
 /** The screen's part that a game may use, in pixels from each side. */
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };

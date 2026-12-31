@@ -1,86 +1,73 @@
 import { Simulated, type i32 } from "@purrnet/cheetah";
 
-/** In a list of jobs, a seat nobody has. */
+/** In a list of teams, a seat nobody has. */
 export const ABSENT = -1;
-/** A player who has no control yet. */
-export const NOTHING = 0;
+/** A player who has no team yet. */
+export const NO_TEAM = 0;
+export const ODD = 1;
+export const EVEN = 2;
+/** Someone who plays alone is both teams. */
+export const BOTH = 3;
+/** The controls of someone who is both teams: the first two. Two hands can't do more. */
+export const ALONE = 3;
+/** The most controls a game has. */
+const CONTROLS = 3;
+
+/** What a control takes from a player: their tilt to the side, their tilt forward, or a button. */
+export const SIDEWAYS_WAY = 0;
+export const FORWARD_WAY = 1;
+export const PRESS_WAY = 2;
 
 /**
- * Who holds which control in a round. A game has `needed` controls, which always have a holder, and after them `extra`
- * ones, which can go without. A job is the controls a player holds: bit 0 for the first one, and so on.
+ * Who holds which control in a round. The players are two teams, each with controls of its own, and a team pushes as
+ * hard as its players do on average. A job is the controls a player holds: bit 0 for the first one, and so on.
  */
 export class Jobs extends Simulated {
-  /**
-   * The jobs after someone joined or left, by seat. Everyone keeps theirs, except where a needed control has nobody.
-   * `shares` lets players without a control of their own double up.
-   */
-  static assign(before: i32[], needed: i32, extra: i32, shares: boolean): i32[] {
-    const jobs: i32[] = [...before];
-    const all: i32 = needed + extra;
-    for (let seat: i32 = 0; seat < jobs.length; seat++) {
-      if (jobs[seat] !== NOTHING) continue;
-      let control: i32 = -1;
-      for (let c: i32 = 0; c < needed; c++) if (control < 0 && Jobs.holders(jobs, c) === 0) control = c;
-      if (control < 0) {
-        // Someone who holds two gives the second one away.
-        for (let other: i32 = 0; other < jobs.length; other++) {
-          if (control >= 0 || Jobs.count(jobs[other]!) < 2) continue;
-          for (let c: i32 = 0; c < needed; c++) if (Jobs.has(jobs[other]!, c)) control = c;
-          jobs[other] = jobs[other]! - (1 << control);
-        }
-      }
-      for (let c: i32 = needed; c < all; c++) if (control < 0 && Jobs.holders(jobs, c) === 0) control = c;
-      if (control < 0 && shares) control = Jobs.least(jobs, needed);
-      if (control >= 0) jobs[seat] = 1 << control;
+  /** The teams after someone joined or left, by seat. Everyone keeps theirs, unless one team is two players larger. */
+  static teams(before: i32[]): i32[] {
+    const teams: i32[] = [...before];
+    let present: i32 = 0;
+    for (const team of teams) if (team !== ABSENT) present++;
+    for (let seat: i32 = 0; seat < teams.length; seat++) {
+      if (teams[seat] === ABSENT) continue;
+      if (present === 1) teams[seat] = BOTH;
+      else if (teams[seat] === BOTH) teams[seat] = ODD;
     }
-    for (let c: i32 = 0; c < all; c++) {
-      if (Jobs.holders(jobs, c) > 0) continue;
-      const helper = Jobs.helper(jobs, needed, all, c);
-      if (helper >= 0) jobs[helper] = 1 << c;
-      else if (c < needed) {
-        for (let seat: i32 = 0; seat < jobs.length; seat++) {
-          if (jobs[seat]! > NOTHING && Jobs.holders(jobs, c) === 0) jobs[seat] = jobs[seat]! + (1 << c);
-        }
-      }
+    if (present < 2) return teams;
+    for (let seat: i32 = 0; seat < teams.length; seat++) {
+      if (teams[seat] === NO_TEAM) teams[seat] = Jobs.size(teams, EVEN) < Jobs.size(teams, ODD) ? EVEN : ODD;
     }
-    return jobs;
+    for (let seat: i32 = teams.length - 1; seat >= 0; seat--) {
+      const odd = Jobs.size(teams, ODD);
+      const even = Jobs.size(teams, EVEN);
+      if (teams[seat] === ODD && odd > even + 1) teams[seat] = EVEN;
+      else if (teams[seat] === EVEN && even > odd + 1) teams[seat] = ODD;
+    }
+    return teams;
+  }
+
+  static size(teams: i32[], team: i32): i32 {
+    let size: i32 = 0;
+    for (const one of teams) if (one === team) size++;
+    return size;
   }
 
   static has(job: i32, control: i32): boolean {
     return job > 0 && (job >> control) % 2 === 1;
   }
 
+  /** What a player gives a control they hold. Who holds several buttons has a half of the screen or a key for each. */
+  static push(job: i32, control: i32, way: i32, x: number, y: number, left: boolean, right: boolean): number {
+    if (way === SIDEWAYS_WAY) return x;
+    if (way === FORWARD_WAY) return y;
+    if (Jobs.count(job) === 1) return left || right ? 1 : 0;
+    return (control === 0 ? left : right) ? 1 : 0;
+  }
+
   /** How many controls a job has. */
   static count(job: i32): i32 {
     let count: i32 = 0;
-    for (let c: i32 = 0; c < 4; c++) if (Jobs.has(job, c)) count++;
+    for (let c: i32 = 0; c < CONTROLS; c++) if (Jobs.has(job, c)) count++;
     return count;
-  }
-
-  static holders(jobs: i32[], control: i32): i32 {
-    let count: i32 = 0;
-    for (const job of jobs) if (Jobs.has(job, control)) count++;
-    return count;
-  }
-
-  /** The needed control that the fewest hold. */
-  static least(jobs: i32[], needed: i32): i32 {
-    let least: i32 = 0;
-    for (let c: i32 = 1; c < needed; c++) if (Jobs.holders(jobs, c) < Jobs.holders(jobs, least)) least = c;
-    return least;
-  }
-
-  /** The seat that can take an empty control over: whoever doubles up on another, or for a needed one an extra's holder. */
-  static helper(jobs: i32[], needed: i32, all: i32, empty: i32): i32 {
-    let found: i32 = -1;
-    for (let c: i32 = 0; c < all; c++) {
-      if (Jobs.holders(jobs, c) < 2) continue;
-      for (let seat: i32 = 0; seat < jobs.length; seat++) if (jobs[seat] === 1 << c) found = seat;
-    }
-    if (found >= 0 || empty >= needed) return found;
-    for (let c: i32 = needed; c < all; c++) {
-      for (let seat: i32 = 0; seat < jobs.length; seat++) if (jobs[seat] === 1 << c) found = seat;
-    }
-    return found;
   }
 }

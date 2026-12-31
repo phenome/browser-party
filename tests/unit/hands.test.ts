@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { GAMES } from "../../src/games/index.ts";
 import { DRAG_FULL, DRAG_REST, dragAmount, KEY_SECONDS, ramp } from "../../src/hands.ts";
 import { cardHint, meansOf, roundHint, tiltProblem } from "../../src/hints.ts";
-import { FULL_TILT, leanFrom, REST_TILT, tiltAmount, wayUp, type TiltState } from "../../src/tilt.ts";
+import { between, FULL_TILT, follow, leanFrom, LEASH, REST_TILT, tiltAmount, wayUp, type TiltState } from "../../src/tilt.ts";
 
 type Vector = readonly [number, number, number];
 const RADIANS = Math.PI / 180;
@@ -53,6 +53,30 @@ describe("tilting", () => {
     const { right, forward } = leanFrom(a, b);
     expect(Math.hypot(right, forward)).toBeLessThan(1);
   });
+  describe("what is level follows the player", () => {
+    /** The lean to the right after holding the phone like that for some seconds, as the game sees it. */
+    const after = (level: Vector, up: Vector, seconds: number) => {
+      let at = level as ReturnType<typeof wayUp>;
+      for (let i = 0; i < seconds * 60; i++) at = follow(at, up, 1 / 60);
+      return { level: at, lean: leanFrom(at, up).right };
+    };
+    test("a lean of ten seconds is hardly lost", () => {
+      expect(after(held(50, 0, 0), held(50, 15, 0), 10).lean).toBeGreaterThan(13);
+    });
+    test("a round that started crooked is even after a while", () => {
+      const { level } = after(held(50, 7, 0), held(50, 0, 0), 40);
+      const right = leanFrom(level, held(50, 15, 0)).right, left = leanFrom(level, held(50, -15, 0)).right;
+      expect(Math.abs(right + left)).toBeLessThan(2);
+    });
+    test("nobody has to lean back further than the leash", () => {
+      const { level, lean } = after(held(90, 0, 0), held(90, 60, 0), 1 / 60);
+      expect(Math.abs(lean - LEASH)).toBeLessThan(1);
+      expect(leanFrom(level, held(90, 60 - LEASH - FULL_TILT, 0)).right).toBeLessThan(-13);
+    });
+    test("half the way between two directions", () => {
+      expect(leanFrom(held(50, 0, 0), between(held(50, 0, 0), held(50, 20, 0), 0.5)).right).toBeCloseTo(10, 5);
+    });
+  });
   test("a small lean does nothing, and the maximum comes at 15 degrees and stays", () => {
     expect([0, REST_TILT, -REST_TILT].map(tiltAmount).map(Math.abs)).toEqual([0, 0, 0]);
     expect([FULL_TILT, 40, -FULL_TILT, -90].map(tiltAmount)).toEqual([1, 1, -1, -1]);
@@ -84,7 +108,7 @@ describe("the hints", () => {
     for (const hint of all) expect(hint).not.toMatch(/tilt|drag|screen|phone/i);
   });
   test("a phone is never told about keys or a mouse", () => {
-    for (const tilt of ["ask", "ready", "waiting", "on", "refused", "failed", "silent"] as TiltState[]) {
+    for (const tilt of ["ask", "waiting", "on", "refused", "failed", "silent", "still"] as TiltState[]) {
       const all = [...GAMES.map(game => cardHint(game, tilt)), ...everyJob.map(controls => roundHint(controls, meansOf(undefined, tilt)))];
       for (const hint of all) {
         expect(hint).not.toBe("");
@@ -93,9 +117,9 @@ describe("the hints", () => {
     }
   });
   test("each reason for no tilt has its own words, and says that dragging works", () => {
-    const words = (["refused", "failed", "silent"] as const).map(state => tiltProblem(state)!);
-    expect(new Set(words).size).toBe(3);
-    for (const each of words) expect(each).toMatch(/Drag on the screen instead/);
-    for (const state of ["ready", "waiting", "on"] as const) expect(tiltProblem(state)).toBeUndefined();
+    const words = (["refused", "failed", "silent", "still"] as const).map(state => tiltProblem(state)!);
+    expect(new Set(words).size).toBe(4);
+    for (const each of words) expect(each).toMatch(/Drag here instead/);
+    for (const state of ["waiting", "on"] as const) expect(tiltProblem(state)).toBeUndefined();
   });
 });

@@ -1,9 +1,8 @@
-// Opening, joining and losing a room. Nothing here knows about the page or the game, so a lobby can use it as it is.
+// Opening, joining and losing a room. Nothing here knows about the game or what the page says, so a lobby can use it as it is.
 import { Session, type DisconnectReason, type SessionResult } from "@purrnet/cheetah";
-import type { Words } from "./words/index.ts";
 
 /** Why somebody isn't in a room. */
-export type Trouble = keyof Words["trouble"];
+export type Trouble = "unreachable" | "lost" | "gone" | "taken" | "full" | "fullOrOver" | "otherVersion" | "hostSilent" | "ended" | "busy" | "notSetUp" | "refused";
 export type RoomResult =
   /** `opened` if nobody had the room open before. */
   | { readonly ok: true; readonly opened: boolean }
@@ -16,8 +15,9 @@ const SIGNS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", LENGTH = 6;
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(LENGTH)), byte => SIGNS[byte & 31]).join("");
 export const isCode = (code: string) => code.length === LENGTH && [...code].every(sign => SIGNS.includes(sign));
 
-/** A room takes about 3 seconds to open. Its code is taken from the start, but nobody can join before the end. */
-const OPENS_WITHIN = 15_000, PAUSE = 500;
+/** A room takes about 3 seconds to open. Its code is taken from the start, but nobody can join before the end. If the
+ * relay's answer is lost on the way, the code stays taken for half a minute, until the relay gives the room up. */
+const OPENS_WITHIN = 45_000, PAUSE = 500;
 
 let inRoom = false;
 
@@ -42,6 +42,40 @@ export async function enterRoom(code: string, fresh: boolean): Promise<RoomResul
     if (!opening) await new Promise(resolve => setTimeout(resolve, PAUSE));
   }
 }
+
+/** What may work a moment later, so the page tries again by itself. */
+const PASSING: ReadonlySet<Trouble> = new Set(["unreachable", "lost", "hostSilent"]);
+/** For how long it does, and the milliseconds in between. */
+const KEEP_TRYING = 15_000, WAIT = 1500;
+
+/** Goes to the room as `enterRoom` does, but not while the page is hidden, and again after what may pass. `before` and `failed` hear of each try. */
+export async function reachRoom(code: string, fresh: boolean, hear: { before(): void; failed(said: string): void }): Promise<RoomResult> {
+  const began = performance.now();
+  for (;;) {
+    await inSight();
+    let hidden = false; // a phone stops a page that is behind another app, such as the one the link was sent with
+    const hide = () => { hidden = true; };
+    document.addEventListener("visibilitychange", hide);
+    hear.before();
+    const result = await enterRoom(code, fresh);
+    document.removeEventListener("visibilitychange", hide);
+    if (result.ok) return result;
+    hear.failed(result.said);
+    if (!PASSING.has(result.trouble) || !hidden && performance.now() - began > KEEP_TRYING) return result;
+    await new Promise(resolve => setTimeout(resolve, WAIT));
+  }
+}
+
+/** Resolves once the player can see the page. */
+const inSight = () => new Promise<void>(resolve => {
+  const look = () => {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", look);
+    resolve();
+  };
+  document.addEventListener("visibilitychange", look);
+  look();
+});
 
 const words = ({ reason, message }: Pick<SessionResult, "reason" | "message">) => message ? `${reason}: ${message}` : reason;
 

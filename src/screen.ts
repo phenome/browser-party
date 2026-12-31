@@ -1,8 +1,11 @@
 // Everything on the page that isn't drawn by a game: the room panel, the cards, what a round shows, and the error page.
-import type { Control, Game } from "./games/game.ts";
+import type { Game, Push, Way } from "./games/game.ts";
+import { isPhone } from "./hands.ts";
 import type { Trouble } from "./room.ts";
-import { badge, SEATS } from "./seats.ts";
+import { badge, SEATS, TEAM_COLORS } from "./seats.ts";
 import { MAX_PLAYERS } from "./settings.ts";
+import { Jobs } from "./sim/jobs.ts";
+import type { Member } from "./teams.ts";
 import type { Insets } from "./view/toys.ts";
 import { t } from "./words/index.ts";
 
@@ -31,7 +34,7 @@ function button(label: string, press: () => void): HTMLButtonElement {
 
 /** Puts the words on the page that never change, in the player's language. index.html has the ones needed before that. */
 export function translatePage(): void {
-  for (const [selector, words] of [["#loading", t.round.loading], ["#allow", t.round.allowTilt], ["#level", t.round.level]] as const) say(find(selector), words);
+  for (const [selector, words] of [["#loading", t.round.loading], ["#allow", t.round.allowTilt], ["#center", t.round.center]] as const) say(find(selector), words);
   for (const [selector, words] of [["#view", t.gameView], ["#clock", t.vote.clock], ["#people", t.vote.people], ["#mute", t.sound], ["#jobs", t.round.jobs]] as const) {
     find(selector).setAttribute("aria-label", words);
   }
@@ -45,7 +48,7 @@ export class RoomPanel {
   readonly #buttons: HTMLElement;
   readonly #note = text("");
   /** A phone sends the link to an app. Elsewhere it is copied. */
-  readonly #shares = typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
+  readonly #shares = typeof navigator.share === "function" && isPhone();
   #counts = false;
 
   /** `link` gives the link to the room, and is asked for it in a tap. If there is no room yet, it makes one. */
@@ -150,6 +153,8 @@ export interface VoteShown {
   readonly settled: boolean;
   /** The game that was played last. */
   readonly last: number;
+  /** The level each game goes on with, by its number. */
+  readonly levels: readonly number[];
 }
 
 /** The cards. `vote` hears a tap on one. */
@@ -158,11 +163,11 @@ export class Cards {
   readonly #title = find("#title");
   readonly #clock = find("#clock");
   readonly #people = find("#people");
-  readonly #cards: { game: Game; card: HTMLButtonElement; window: HTMLElement; hint: HTMLElement; votes: HTMLElement; again: HTMLElement }[];
+  readonly #cards: { game: Game; card: HTMLButtonElement; window: HTMLElement; hint: HTMLElement; votes: HTMLElement; again: HTMLElement; level: HTMLElement }[];
 
   constructor(games: readonly Game[], vote: (game: Game) => void) {
     this.#cards = games.map((game, i) => {
-      const window = element("span", "window"), hint = element("span", "hint"), votes = element("span", "votes"), again = element("span", "again", t.vote.again);
+      const window = element("span", "window"), hint = element("span", "hint"), votes = element("span", "votes"), again = element("span", "again", t.vote.again), level = element("span", "level");
       if (game.picture) {
         const image = element("img");
         image.src = game.picture;
@@ -170,11 +175,11 @@ export class Cards {
         image.addEventListener("error", () => image.remove());
         window.append(image);
       }
-      const card = element("button", "card", window, element("span", "words", element("b", "", game.name), hint, votes), again);
+      const card = element("button", "card", window, element("span", "words", element("b", "", game.name), hint, votes), element("span", "marks", again, level));
       card.type = "button";
       card.addEventListener("click", () => vote(game));
       card.setAttribute("aria-keyshortcuts", String(i + 1));
-      return { game, card, window, hint, votes, again };
+      return { game, card, window, hint, votes, again, level };
     });
     find("#cards").replaceChildren(...this.#cards.map(({ card }) => card));
     window.addEventListener("keydown", e => {
@@ -190,14 +195,14 @@ export class Cards {
 
   show(shown: VoteShown, hintOf: (game: Game) => string): void {
     this.#root.hidden = false;
-    const { players, seconds, tied, lit, settled, last } = shown;
+    const { players, seconds, tied, lit, settled, last, levels } = shown;
     const me = players.find(player => player.me)?.seat;
     const winner = this.#cards.find(({ game }) => game.id === lit)?.game.name;
     say(this.#title, settled && winner ? t.vote.winner(winner) : tied.length ? t.vote.tie : t.vote.title);
     say(this.#clock, seconds === undefined ? "" : String(seconds));
     this.#clock.hidden = seconds === undefined;
     badges(this.#people, players.map(player => player.seat), me);
-    for (const { game, card, hint, votes, again } of this.#cards) {
+    for (const { game, card, hint, votes, again, level } of this.#cards) {
       say(hint, hintOf(game));
       const voters = players.filter(player => player.vote === game.id);
       badges(votes, voters.map(player => player.seat), me);
@@ -206,6 +211,9 @@ export class Cards {
       card.classList.toggle("lit", game.id === lit);
       card.classList.toggle("settled", settled && game.id === lit);
       again.hidden = game.id !== last;
+      const at = levels[game.id] ?? 1;
+      say(level, t.round.level(at));
+      level.hidden = at === 1;
     }
   }
   hide(): void { this.#root.hidden = true; }
@@ -216,9 +224,25 @@ export class Cards {
   }
 }
 
-export interface Job { readonly seat: number; readonly me: boolean; readonly controls: readonly Control[]; readonly x: number; readonly y: number; readonly left: boolean; readonly right: boolean }
+const ICONS: Record<Way, string> = { sideways: "↔", roll: "↻", forward: "↕", press: "●" };
+const amountOf = (way: Way, { x, y, pressed }: Push) => way === "press" ? pressed : way === "forward" ? y : x;
 
-const ICONS: Record<Control["way"], string> = { sideways: "↔", roll: "↻", forward: "↕", press: "●" };
+/** Moves a dot to an amount from -1 to 1. */
+function place(dot: HTMLElement, amount: number): void {
+  const at = String(Math.round(amount * 100) / 100);
+  if (dot.dataset.amount === at) return;
+  dot.dataset.amount = at;
+  dot.style.setProperty("--amount", at);
+}
+
+/** A choice that enough of the players have to make. */
+export interface Asking { readonly asked: number; readonly needed: number; readonly mine: boolean }
+function ask(button: HTMLElement, { asked, needed, mine }: Asking, plain: string, counted: (asked: number, needed: number) => string): void {
+  say(button, asked ? counted(asked, needed) : plain);
+  button.setAttribute("aria-pressed", String(mine));
+}
+
+export interface Result { readonly level: number; readonly seconds: number; readonly note: string; readonly next: Asking }
 
 /** What a round shows around the game: what to do, who does what, the time, and the way back. */
 export class RoundScreen {
@@ -230,18 +254,27 @@ export class RoundScreen {
   readonly #jobs = find("#jobs");
   readonly #notice = find("#notice");
   readonly #back = find<HTMLButtonElement>("#back");
-  readonly #level = find<HTMLButtonElement>("#level");
+  readonly #leave = find<HTMLButtonElement>("#leave");
+  readonly #next = find<HTMLButtonElement>("#next");
+  readonly #result = find("#result");
+  readonly #center = find<HTMLButtonElement>("#center");
+  readonly #pad = find("#pad");
   readonly #allow = find<HTMLButtonElement>("#allow");
   readonly #changed = find("#changed");
   #timer: ReturnType<typeof setTimeout> | undefined;
   #shown = "";
-  #meters: { dot: HTMLElement; way: Control["way"]; job: number }[] = [];
+  #meters: { control: number; way: Way; team: HTMLElement; each: { seat: number; dot: HTMLElement }[] }[] = [];
+  #people = new Map<number, HTMLElement>();
   #insets: Insets | undefined;
 
-  constructor(press: { back: () => void; level: () => void; allow: () => void }) {
-    for (const [button, act] of [[this.#back, press.back], [this.#level, press.level], [this.#allow, press.allow]] as const) {
-      button.addEventListener("click", () => { button.blur(); act(); });
-    }
+  constructor(press: { back: () => void; next: () => void; center: () => void; allow: () => void }) {
+    for (const [button, act] of [
+      [this.#back, press.back], [this.#leave, press.back], [this.#next, press.next], [this.#center, press.center], [this.#allow, press.allow],
+    ] as const) button.addEventListener("click", () => { button.blur(); act(); });
+    window.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.repeat || this.#root.hidden || this.#result.hidden || (e.target as HTMLElement).tagName === "BUTTON") return;
+      press.next();
+    });
     new ResizeObserver(() => { this.#insets = undefined; }).observe(this.#bottom);
     new ResizeObserver(() => { this.#insets = undefined; }).observe(this.#top);
     window.addEventListener("resize", () => { this.#insets = undefined; });
@@ -256,52 +289,93 @@ export class RoundScreen {
   }
   close(): void { this.#root.hidden = true; }
 
-  jobs(jobs: readonly Job[], hint: string): void {
-    const mine = jobs.find(job => job.me);
-    say(this.#name, mine?.controls.map(control => control.name).join(" + ") ?? "");
-    say(this.#hint, hint);
-    const key = jobs.map(job => `${job.seat}${job.me}${job.controls.map(control => control.name)}`).join();
+  /** This player's job, and the two teams with what they do now. `pushes` has what each control gets from its team. */
+  teams(game: Game, members: readonly Member[], pushes: readonly Push[], hint: string): void {
+    const mine = members.find(member => member.me)?.job ?? 0;
+    const key = members.map(({ seat, me, job }) => `${seat}${me}${job}`).join();
     if (key !== this.#shown) {
       this.#shown = key;
-      this.#meters = [];
-      this.#jobs.replaceChildren(...jobs.map((job, i) => element("div", job.me ? "worker me" : "worker",
-        badge(job.seat), element("span", "name", job.me ? t.you : SEATS[job.seat]!.name),
-        ...job.controls.map(control => {
-          const dot = element("i"), meter = element("span", `meter ${control.way}`, element("em", "", ICONS[control.way]), dot);
-          meter.title = control.name;
-          meter.style.setProperty("--color", SEATS[job.seat]!.color);
-          this.#meters.push({ dot, way: control.way, job: i });
-          return meter;
-        }))));
+      this.#build(game, members, mine);
     }
-    let nth = 0;
-    this.#meters.forEach(({ dot, way, job }, i) => {
-      nth = i && this.#meters[i - 1]!.job === job ? nth + 1 : 0;
-      const { x, y, left, right, controls } = jobs[job]!;
-      const pressed = controls.length > 1 ? (nth === 0 ? left : right) : left || right;
-      const amount = way === "press" ? Number(pressed) : way === "forward" ? y : x;
-      const style = String(Math.round(amount * 100) / 100);
-      if (dot.dataset.amount === style) return;
-      dot.dataset.amount = style;
-      dot.style.setProperty("--amount", style);
-    });
+    say(this.#hint, hint);
+    for (const { seat, idle, left, right } of members) {
+      const person = this.#people.get(seat);
+      person?.classList.toggle("idle", idle);
+      person?.classList.toggle("pressing", left || right);
+      if (person) person.title = idle ? t.round.resting : "";
+    }
+    for (const { control, way, team, each } of this.#meters) {
+      place(team, amountOf(way, pushes[control]!));
+      for (const { seat, dot } of each) {
+        const { x, y } = members.find(member => member.seat === seat)!;
+        place(dot, amountOf(way, { x, y, pressed: 0 }));
+      }
+    }
+  }
+  #build(game: Game, members: readonly Member[], mine: number): void {
+    const held = (job: number) => game.controls.map((control, i) => ({ ...control, i })).filter(({ i }) => Jobs.has(job, i));
+    say(this.#name, held(mine).map(({ name }) => name).join(" + "));
+    this.#meters = [];
+    this.#people.clear();
+    const jobs = [...new Set(members.map(({ job }) => job))].filter(job => job > 0).sort((a, b) => a - b);
+    this.#jobs.replaceChildren(...jobs.map(job => {
+      const team = members.filter(member => member.job === job);
+      const people = team.map(({ seat, me }) => {
+        const person = element("span", "who", badge(seat), ...(me ? [t.you] : []));
+        this.#people.set(seat, person);
+        return person;
+      });
+      const meters = held(job).map(({ way, name, i }) => {
+        const dot = element("i"), meter = element("span", `meter ${way}`, element("em", "", ICONS[way]));
+        // What each one does is only worth showing next to what comes of it.
+        const each = way === "press" || team.length === 1 ? [] : team.map(({ seat }) => {
+          const small = element("i", "each");
+          small.style.setProperty("--color", SEATS[seat]!.color);
+          return { seat, dot: small };
+        });
+        meter.append(dot, ...each.map(({ dot }) => dot));
+        meter.title = name;
+        meter.style.setProperty("--color", TEAM_COLORS[i ? 1 : 0]);
+        this.#meters.push({ control: i, way, team: dot, each });
+        return meter;
+      });
+      return element("div", job === mine ? "team mine" : "team", element("span", "members", ...people), ...meters);
+    }));
   }
 
   /** The time, and how far the players are. */
-  progress(seconds: number, words: string): void {
+  progress(level: number, seconds: number, words: string): void {
+    say(find("#at"), t.round.level(level));
     say(find("#time"), clock(seconds));
     say(find("#progress"), words);
   }
-  back(asked: number, needed: number, mine: boolean): void {
-    say(this.#back, asked ? t.round.backAsked(asked, needed) : t.round.back);
-    this.#back.setAttribute("aria-pressed", String(mine));
+  /** The way back to the games, and once the level is over, what came of it and the way on. */
+  choices(back: Asking, result: Result | undefined): void {
+    ask(result ? this.#leave : this.#back, back, t.round.back, t.round.backAsked);
+    this.#back.hidden = !!result;
+    this.#result.hidden = !result;
+    if (!result) return;
+    say(find("#result b"), t.round.done(result.level));
+    say(find("#result time"), clock(result.seconds));
+    say(find("#result span"), result.note);
+    ask(this.#next, result.next, t.round.next, t.round.nextAsked);
   }
-  /** What is wrong with tilting, whether a tap can allow it, and whether it can be levelled. */
-  tilt(problem: string | undefined, ask: boolean, level: boolean): void {
+  /** What is wrong with tilting, whether a tap can allow it, and whether the way the phone is held can be made level. */
+  tilt(problem: string | undefined, ask: boolean, center: boolean): void {
     say(this.#notice, problem ?? "");
     this.#notice.hidden = !problem;
     this.#allow.hidden = !ask;
-    this.#level.hidden = !level;
+    this.#center.hidden = !center;
+  }
+  /** A place to drag, for a phone that can't tilt: what this player asks for, and which ways count. Dragging works everywhere. */
+  pad(shown: { x: number; y: number; ways: readonly Way[] } | undefined): void {
+    this.#pad.hidden = !shown;
+    if (!shown) return;
+    const { x, y, ways } = shown;
+    this.#pad.classList.toggle("across", ways.some(way => way !== "forward"));
+    this.#pad.classList.toggle("along", ways.includes("forward"));
+    this.#pad.style.setProperty("--x", x.toFixed(2));
+    this.#pad.style.setProperty("--y", y.toFixed(2));
   }
   /** Says that the game isn't there to see yet. */
   loading(on: boolean): void { find("#loading").hidden = !on; }
@@ -325,12 +399,3 @@ export class RoundScreen {
 }
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
-export function showResult(result: { game: string; seconds: number; note: string } | undefined): void {
-  const box = find("#result");
-  box.hidden = !result;
-  if (!result) return;
-  say(find("#result b"), t.round.done(result.game));
-  say(find("#result time"), clock(result.seconds));
-  say(find("#result span"), result.note);
-}

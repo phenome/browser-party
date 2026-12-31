@@ -3,10 +3,10 @@ import {
   Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, MeshLambertNodeMaterial, SphereGeometry,
 } from "three/webgpu";
 import { color, mix, positionLocal, smoothstep } from "three/tsl";
-import { HOLD_TICKS, PICTURES, Sculpture } from "../sim/shadow.ts";
+import { HOLD_TICKS, Sculpture } from "../sim/shadow.ts";
 import { aim, blockShape, Confetti, litScene, NIGHT, PAINT, Toy, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
-import { CELL, cells, outline, PICTURE_LIST } from "./pictures.ts";
+import { CELL, cells, outline, PICTURE_LIST, type Picture } from "./pictures.ts";
 import { pictureOf, warmth } from "./shadow.ts";
 
 const WALL_Z = -7.5;
@@ -20,7 +20,11 @@ export class ShadowView implements View<Sculpture> {
   readonly scene = this.#lit.scene;
   readonly camera = this.#lit.camera;
   readonly #turning = new Group();
-  readonly #models = PICTURE_LIST.map(one => {
+  /** The models are made as their pictures come up. */
+  readonly #models = new Map<Picture, { mesh: Mesh; target: Mesh; material: MeshBasicMaterial }>();
+  #model(one: Picture): { mesh: Mesh; target: Mesh; material: MeshBasicMaterial } {
+    const made = this.#models.get(one);
+    if (made) return made;
     const places = cells(one);
     const mesh = new InstancedMesh(blockShape(CELL * 1.02, CELL * 1.02, CELL * 1.02, 0.1), new MeshStandardMaterial({ roughness: 0.6 }), places.length);
     places.forEach(({ x, y, z }, i) => {
@@ -36,8 +40,12 @@ export class ShadowView implements View<Sculpture> {
     const material = new MeshBasicMaterial({ transparent: true, opacity: 0.9 });
     const target = lines.mesh({ casts: false, receives: false, material });
     target.position.z = WALL_Z + 0.06;
-    return { mesh, target, material };
-  });
+    this.#turning.add(mesh);
+    this.scene.add(target);
+    const model = { mesh, target, material };
+    this.#models.set(one, model);
+    return model;
+  }
   readonly #confetti = new Confetti(0.3, 8);
   readonly #lamp: Mesh;
   #cheered = false;
@@ -60,14 +68,10 @@ export class ShadowView implements View<Sculpture> {
     lamp.add(new SphereGeometry(0.4, 16, 12), "#fffbe0", [0, -1.6, 6.05]);
     this.#lamp = lamp.mesh({ casts: false });
     this.scene.add(this.#lamp, this.#turning, this.#confetti);
-    for (const { mesh, target } of this.#models) {
-      this.#turning.add(mesh);
-      this.scene.add(target);
-    }
   }
 
   show({ round, now, seconds }: Sight<Sculpture>): void {
-    const wanted = round ? pictureOf(round) : PICTURE_LIST[Math.floor(now / 6) % PICTURES]!;
+    const wanted = round ? pictureOf(round) : PICTURE_LIST[Math.floor(now / 6) % PICTURE_LIST.length]!;
     if (round) {
       const { x, y, z, w } = round.rotation;
       this.#turning.quaternion.set(x, y, z, w);
@@ -76,9 +80,10 @@ export class ShadowView implements View<Sculpture> {
       this.#turning.rotation.set(away * 0.6, away * 1.5, 0);
     }
     const off = round ? Sculpture.off(round.yaw, round.pitch, round.roll) : Math.hypot(this.#turning.rotation.x, this.#turning.rotation.y);
-    const ready = round ? round.cheer > 0 || round.done : false, warm = warmth(off);
-    this.#models.forEach(({ mesh, target, material }, i) => {
-      mesh.visible = target.visible = PICTURE_LIST[i] === wanted;
+    const ready = round ? round.cheer > 0 || round.done : false, warm = warmth(off, round?.level ?? 1);
+    this.#model(wanted);
+    this.#models.forEach(({ mesh, target, material }, picture) => {
+      mesh.visible = target.visible = picture === wanted;
       material.color.copy(COLD).lerp(WARM, warm ** 2);
       if (ready) material.color.copy(DONE);
       // From behind the picture is the other way round, and so is what to aim for.

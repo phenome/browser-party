@@ -1,6 +1,6 @@
 // Draws the games on the page's canvas: one of them over all of it, or each in the window of its card.
 import { Color, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, type Camera } from "three/webgpu";
-import type { Game, Holder, View } from "../games/game.ts";
+import type { Game, Push, View } from "../games/game.ts";
 import { Problem } from "../problem.ts";
 import type { Round } from "../sim/round.ts";
 import { blockShape, NIGHT, NO_INSETS, type Insets } from "./toys.ts";
@@ -14,7 +14,7 @@ export interface Stage {
   /** Loads a game's drawing and gets it ready, once. Call it as soon as somebody votes for the game. */
   need(game: Game): void;
   /** Draws the round, and answers false while the game isn't ready. Throws why if it couldn't be loaded. */
-  round(game: Game, round: Round, players: readonly Holder[], insets: Insets): boolean;
+  round(game: Game, round: Round, pushes: readonly Push[], insets: Insets): boolean;
   /** `windows` has each game's place on the page, or nothing if its card has another picture. */
   cards(windows: readonly { game: Game; box: DOMRect }[]): void;
 }
@@ -67,7 +67,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
     slots.set(game, slot);
     void load(game).then(async view => {
       view.fit(300, 200, NO_INSETS, true);
-      view.show({ round: undefined, players: [], now: 0, seconds: 0 });
+      view.show({ round: undefined, pushes: [], now: 0, seconds: 0 });
       await renderer.compileAsync(view.scene, view.camera);
       slot.view = view;
     }).catch(failure => {
@@ -113,7 +113,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
   return {
     graphics: [backend.isWebGPUBackend ? "WebGPU" : "WebGL 2", card?.vendor, card?.architecture, card?.description].filter(Boolean).join(" "),
     need,
-    round(game, round, players, insets) {
+    round(game, round, pushes, insets) {
       const slot = slots.get(game);
       if (slot?.failure) throw slot.failure;
       size();
@@ -124,7 +124,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
       }
       const { view } = slot;
       view.fit(width, height, insets, false);
-      view.show({ round, players, now, seconds });
+      view.show({ round, pushes, now, seconds });
       clear();
       draw(view.scene, view.camera, 0, 0, width, height);
       return slot.drawn = true;
@@ -146,7 +146,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
         const view = slots.get(game)?.view;
         if (!view) continue;
         view.fit(box.width, box.height, NO_INSETS, true);
-        view.show({ round: undefined, players: [], now, seconds });
+        view.show({ round: undefined, pushes: [], now, seconds });
         draw(view.scene, view.camera, box.left, box.top, box.width, box.height);
       }
     },

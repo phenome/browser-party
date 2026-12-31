@@ -7,4 +7,4 @@ import type { HostingMode } from "@purrnet/cheetah";
 export const HOSTING: HostingMode = "consensus";
 
 /** The vite config builds this into the game, and the room refuses the next player. */
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 8;

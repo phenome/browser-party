@@ -79,11 +79,11 @@ export class Hands {
   }
 
   /** A round starts, and nothing held before it counts. */
-  start(tilts: boolean): void {
+  start(): void {
     this.letGo();
     this.device = undefined;
     this.#playing = true;
-    if (tilts) this.tilt.start();
+    this.tilt.start();
   }
   stop(): void {
     this.#playing = false;
@@ -125,7 +125,7 @@ export class Hands {
     c.y = this.#keyY;
     const keys = this.#keys.size > 0;
     if (!keys && c.x === 0 && c.y === 0) {
-      const tilt = this.tilt.read(seconds);
+      const tilt = this.tilt.read(seconds, this.#tilting && this.#fingers.size === 0);
       if (this.#playing && document.visibilityState === "visible") Object.assign(c, tilt);
     }
     // One finger at a time drags, and each presses the half it is on.

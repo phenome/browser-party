@@ -1,4 +1,4 @@
-// Every word a player reads. pt-BR.ts has the same ones, and the type check tells when one is missing there.
+// Every word a player reads, but for the few in index.html that have to be there before the game loads. pt-BR.ts has the same ones, and the type check tells when one is missing there.
 export const en = {
   title: "Browser Party",
   sound: "Sound",
@@ -7,7 +7,7 @@ export const en = {
   gameView: "The game",
   and: " and ",
   you: "You",
-  seats: ["Pink", "Cyan", "Lime", "White"] as readonly string[],
+  seats: ["Pink", "Cyan", "Lime", "White", "Orange", "Purple", "Yellow", "Red"] as readonly string[],
 
   vote: {
     title: "Pick a game",
@@ -55,10 +55,14 @@ export const en = {
     backAsked: (asked: number, needed: number) => `Back to games ${asked}/${needed}`,
     loading: "Getting the game ready…",
     allowTilt: "Tap to use tilt",
-    level: "Level",
+    center: "Center",
+    level: (level: number) => `Level ${level}`,
     jobs: "Who does what",
     newJob: (controls: string) => `Your job is now: ${controls}`,
-    done: (game: string) => `${game}: done!`,
+    done: (level: number) => `Level ${level} done!`,
+    next: "Next level",
+    nextAsked: (asked: number, needed: number) => `Next level ${asked}/${needed}`,
+    resting: "resting, so the team goes on without them",
   },
   hints: {
     card: { press: "Hold the screen", pressKeys: "Space bar or mouse button", tilt: "Tilt your phone", touch: "Drag on the screen", keys: "Arrow keys" },
@@ -68,16 +72,17 @@ export const en = {
   },
   tiltTrouble: {
     ask: "This phone asks before it lets the game feel you tilt it.",
-    refused: "Tilting wasn't allowed on this phone. Drag on the screen instead.",
-    failed: "Asking the phone for tilting went wrong. Drag on the screen instead.",
-    silent: "Tilting is allowed, but this phone sends no readings. Drag on the screen instead.",
+    refused: "Tilting wasn't allowed on this phone. Drag here instead.",
+    failed: "Asking the phone for tilting went wrong. Drag here instead.",
+    silent: "Tilt isn't working on this phone. Drag here instead.",
+    still: "Your phone doesn't feel you tilt it. Drag here instead.",
   },
 
   marble: {
     name: "Shared Marble",
     goal: "Tilt the board together and roll the ball to the flag",
-    picture: "A wooden labyrinth with a steel ball, two holes, a pink gate, a cyan gate and a lime flag",
-    controls: ["Left and right", "Forward and back", "First gate", "Second gate"] as readonly string[],
+    picture: "A wooden labyrinth with a steel ball, two holes and a lime flag",
+    controls: ["Left and right", "Forward and back"] as readonly string[],
     checkpoint: (at: number, of: number) => `Checkpoint ${at} of ${of}`,
     summary: (falls: number) => falls === 0 ? "No falls" : falls === 1 ? "1 fall" : `${falls} falls`,
   },
@@ -96,7 +101,12 @@ export const en = {
     goal: "Turn the blocks until their shadow fills the outline",
     picture: "A cloud of wooden, pink, cyan and lime blocks, whose shadow is a heart",
     controls: ["Turn left and right", "Turn up and down", "Roll"] as readonly string[],
-    found: { heart: "It's a heart!", fish: "It's a fish!", house: "It's a house!" },
+    found: { heart: "It's a heart!", fish: "It's a fish!", house: "It's a house!",
+      star: "It's a star!", tree: "It's a tree!", cup: "It's a hot cup!", cat: "It's a cat!", rocket: "It's a rocket!",
+      boat: "It's a boat!", key: "It's a key!", umbrella: "It's an umbrella!", mushroom: "It's a mushroom!", crown: "It's a crown!",
+      anchor: "It's an anchor!", duck: "It's a duck!", moon: "It's the moon!", flower: "It's a flower!", ghost: "It's a ghost!",
+      car: "It's a car!", robot: "It's a robot!",
+    },
     hold: "Hold it there!", hot: "Hot", warmer: "Warmer", lukewarm: "Lukewarm", cold: "Cold",
     count: (found: number, of: number) => `${found} of ${of}`,
     summary: () => "All the pictures found",

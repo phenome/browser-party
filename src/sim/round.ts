@@ -1,6 +1,6 @@
 import { after, local, Match, MatchEvent, on, simulate, Simulated, verified, Vec3, type i32 } from "@purrnet/cheetah";
 import { tell, tellPlace } from "../happenings.ts";
-import { Jobs } from "./jobs.ts";
+import { FORWARD_WAY, Jobs, PRESS_WAY, SIDEWAYS_WAY } from "./jobs.ts";
 import { Player } from "./player.ts";
 
 /** What can happen, in the order of NAMES in src/happenings.ts. */
@@ -15,6 +15,8 @@ export class Happened extends MatchEvent {
 /** Asks the game with this number to begin a round. */
 export class Begin extends MatchEvent {
   game: i32 = 0;
+  level: i32 = 1;
+  seed: i32 = 1;
 }
 
 export class Whereabouts extends MatchEvent {
@@ -38,10 +40,12 @@ export abstract class Round extends Simulated {
   setbacks: i32 = 0;
   progress: i32 = 0;
 
-  /** The controls that always have a holder, those that may have none, and whether players may double up. */
-  needed: i32 = 2;
-  extra: i32 = 0;
-  shares = false;
+  /** The level, and the number its map is made from (src/sim/dice.ts). */
+  level: i32 = 1;
+  seed: i32 = 1;
+  /** The controls each team holds, one bit each. Someone alone holds the first two. */
+  odd: i32 = 1;
+  even: i32 = 2;
 
   /** A point that follows every movement of the shared object. */
   abstract point(): Vec3;
@@ -51,37 +55,28 @@ export abstract class Round extends Simulated {
     if (Match.tick % REPORT_TICKS === 0) Match.send(Whereabouts, { tick: Match.tick, at: this.point() });
   }
 
-  /** How far the holders of a control push it, from -1 to 1. Two holders have half the strength each. */
-  sideways(control: i32): number {
-    let sum = 0;
-    let holders: i32 = 0;
-    for (const player of Player.findAll()) {
-      if (!Jobs.has(player.job, control)) continue;
-      sum += player.x;
-      holders++;
-    }
-    return holders === 0 ? 0 : sum / holders;
-  }
-  forward(control: i32): number {
-    let sum = 0;
-    let holders: i32 = 0;
-    for (const player of Player.findAll()) {
-      if (!Jobs.has(player.job, control)) continue;
-      sum += player.y;
-      holders++;
-    }
-    return holders === 0 ? 0 : sum / holders;
-  }
+  /** How far the holders of a control push it on average, from -1 to 1. */
+  sideways(control: i32): number { return this.average(control, SIDEWAYS_WAY); }
+  forward(control: i32): number { return this.average(control, FORWARD_WAY); }
   /** How many of a control's holders press their button, from 0 to 1. One who holds both controls has a half for each. */
-  pressed(control: i32): number {
+  pressed(control: i32): number { return this.average(control, PRESS_WAY); }
+
+  /** Who is idle doesn't count, unless all of them are. src/teams.ts shows the same on the page. */
+  average(control: i32, way: i32): number {
     let sum = 0;
     let holders: i32 = 0;
+    let busySum = 0;
+    let busy: i32 = 0;
     for (const player of Player.findAll()) {
       if (!Jobs.has(player.job, control)) continue;
+      const push = Jobs.push(player.job, control, way, player.x, player.y, player.left, player.right);
+      sum += push;
       holders++;
-      const alone = Jobs.count(player.job) > 1;
-      if (alone ? (control === 0 ? player.left : player.right) : player.left || player.right) sum += 1;
+      if (Player.idle(player.still, Player.quiet(player.x, player.y, player.left, player.right))) continue;
+      busySum += push;
+      busy++;
     }
+    if (busy > 0) return busySum / busy;
     return holders === 0 ? 0 : sum / holders;
   }
   isHeld(control: i32): boolean {

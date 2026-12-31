@@ -17,7 +17,7 @@ export const engines: Game<Ship> = {
   view: async () => new (await import("./engines-view.ts")).EnginesView(),
   summary: words.summary,
   progress: round => {
-    const far = Math.round(Ship.pads.at(-2)! - round.position.x);
+    const far = Math.round(round.course.pads.at(-2)! - round.position.x);
     return Math.abs(far) < 2 ? words.land : far > 0 ? words.ahead(far) : words.behind(-far);
   },
 };

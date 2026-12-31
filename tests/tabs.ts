@@ -70,15 +70,19 @@ const hint = (tab: Tab) => tab.page.locator("#hint").innerText();
 /** Every word on the page that can be read now. */
 const words = (tab: Tab) => tab.page.locator("body").innerText();
 
+/** The page may have tried more than once to enter its room, and Cheetah has its own words for each time. */
+function forgetTries(tab: Tab): void {
+  const kept = tab.errors.filter(words => !/couldn't (open|join) the match|status of (404|409)/.test(words));
+  tab.errors.splice(0, tab.errors.length, ...kept);
+}
+
 /** Waits until this tab is in a room. The relay doesn't always answer, and then this tries again, as a player would. */
 async function inRoom(tab: Tab): Promise<void> {
   const sorry = /Couldn't reach the server|has no space right now/;
   for (let attempt = 0; attempt < 3; attempt++) {
-    await tab.waitForPanel(new RegExp(`of 4 players here|${sorry.source}`), 40_000);
+    await tab.waitForPanel(new RegExp(`of 8 players here|${sorry.source}`), 60_000);
     if (!sorry.test(await tab.panel())) {
-      // The page may have tried more than once, and Cheetah has its own words for each time.
-      const kept = tab.errors.filter(words => !/couldn't (open|join) the match|status of (404|409)/.test(words));
-      tab.errors.splice(0, tab.errors.length, ...kept);
+      forgetTries(tab);
       return;
     }
     console.log(`  the relay didn't answer: ${(await tab.panel()).split("\n")[0]}`);
@@ -86,7 +90,7 @@ async function inRoom(tab: Tab): Promise<void> {
     await tab.page.waitForTimeout(2000);
     await tab.press("Try again");
   }
-  await tab.waitForPanel(/of 4 players here/);
+  await tab.waitForPanel(/of 8 players here/);
 }
 async function openRoom(tab: Tab): Promise<void> {
   await tab.press("Copy link");
@@ -106,7 +110,7 @@ async function party(tabs: Tab[], first: BrowserContextOptions | undefined, ...o
     const tab = await Tab.open(link, GPU, device);
     tabs.push(tab);
     await inRoom(tab);
-    await Promise.all(tabs.map(each => each.waitForPanel(new RegExp(`${tabs.length} of 4 players here`))));
+    await Promise.all(tabs.map(each => each.waitForPanel(new RegExp(`${tabs.length} of 8 players here`))));
     await Promise.all(tabs.map(each => each.waitToSee("everyone", s => s.players.length === tabs.length)));
   }
   return link;
@@ -121,10 +125,10 @@ async function throughout(game: number, using: With): Promise<void> {
     await party(tabs, undefined, PHONE);
     const [computer, phone] = tabs as [Tab, Tab];
     assert.match(await words(computer), game === ENGINES ? /Space bar or mouse button/ : /Arrow keys/);
-    assert.match(await words(phone), game === ENGINES ? /Hold the screen/ : /Tilt your phone/);
+    await phone.hold(HELD, 0);
+    await phone.page.locator(".hint").nth(game).filter({ hasText: game === ENGINES ? /Hold the screen/ : /Tilt your phone/ }).waitFor({ timeout: 5000 });
     const pictures = await phone.page.locator(".card img").evaluateAll(all => (all as HTMLImageElement[]).map(image => [image.naturalWidth, image.alt.length > 20]));
     assert.deepEqual(pictures, [[768, true], [768, true], [768, true]]);
-    await phone.hold(HELD, 0);
     await vote(computer, game);
     const counting = await phone.waitToSee("the computer's vote", s => s.players[0]!.vote === game && s.left > 0);
     assert(counting.left > 600, `one vote of two leaves ${counting.left} ticks`);
@@ -153,9 +157,21 @@ async function throughout(game: number, using: With): Promise<void> {
     assert.equal(clock, await phone.page.locator("#result time").innerText());
     if (shot("result")) await Promise.all([computer.picture(shot(`result-${game}-computer`) as string), phone.picture(shot(`result-${game}-phone`) as string)]);
 
+    for (const tab of tabs) await fits(tab, `result of ${NAMES[game]}`, "#next, #leave, .team, #result b");
+    assert(!await computer.page.locator("#back").isVisible(), "there are two ways back");
+    // One of two is half of them. The next level is another map.
+    if (game === MARBLE) await computer.page.keyboard.press("Enter");
+    else await phone.page.getByRole("button", { name: "Next level" }).tap();
+    const [next, same] = await Promise.all(tabs.map(tab => tab.waitToSee("the second level", s => s.phase === "play" && s.round?.level === 2))) as [Seen, Seen];
+    assert.notEqual(next.round!.seed, one.round!.seed);
+    assert.equal(next.round!.seed, same.round!.seed);
+    assert.equal(await computer.page.locator("#at").innerText(), "Level 2");
+    assert(!await computer.page.locator("#result").isVisible());
+    await computer.press("Back to games");
     for (const seen of await Promise.all(tabs.map(cards))) assert(seen.players.every(player => player.vote === -1 && player.job === 0), "old votes are left");
     assert.equal(await computer.page.locator(".card").nth(game).getByText("Play again").isVisible(), true);
     assert.equal(await computer.page.locator(".again:visible").count(), 1);
+    assert.deepEqual(await phone.page.locator(".level:visible").allInnerTexts(), ["Level 2"]);
     noErrors(tabs);
 
     const room = one.room, of = (type: Line["type"]) => logged().filter(line => "room" in line ? line.room === room && line.type === type : line.type === type && pages.has(line.page));
@@ -163,8 +179,9 @@ async function throughout(game: number, using: With): Promise<void> {
     await waitForLog("the round's end", line => line.type === "finished" && pages.has(line.page));
     await waitForLog("a summary", line => line.type === "summary" && line.room === room);
     assert.equal(of("voted").length, 2);
-    for (const type of ["chosen", "round_started", "finished"] as const) assert.equal(of(type).length, 1, `${type} is logged ${of(type).length} times`);
-    assert.equal(of("role").length, 2);
+    await waitForLog("the way back", line => line.type === "back_to_games" && pages.has(line.page));
+    for (const [type, times] of [["chosen", 1], ["round_started", 2], ["finished", 1]] as const) assert.equal(of(type).length, times, `${type} is logged ${of(type).length} times`);
+    assert.equal(of("role").length, 4);
     const held = of("control").map(line => line.type === "control" && line.control);
     assert.deepEqual(held.sort(), (game === ENGINES ? ["button", "keys"] : ["keys", using === "tilt" ? "tilt" : "drag"]).sort());
   } finally {
@@ -231,11 +248,20 @@ async function comeAndGo(): Promise<void> {
     const late = await Tab.open(link, GPU, PHONE);
     tabs.push(late);
     await inRoom(late);
-    await late.waitToSee("the round, with a gate", s => s.phase === "play" && s.players.map(player => player.job).join() === "1,2,4", 25_000);
-    await a.waitToSee("the late player's gate", s => s.players.map(player => player.job).join() === "1,2,4");
-    assert.match(await hint(late), /Hold the screen anywhere/);
+    const jobs = (tab: Tab, wanted: string) => tab.waitToSee(`the jobs ${wanted}`, s => s.phase === "play" && s.players.map(player => player.job).join() === wanted, 25_000);
+    await jobs(late, "1,2,1");
+    await jobs(a, "1,2,1");
+    await late.page.locator("#notice").waitFor(); // it has no tilt
+    assert.match(await hint(late), /Drag left and right/);
+    // Two hold the same control, and what it gets is their average. The first one did nothing for so long that they don't count.
+    const push = (tab: Tab) => tab.page.locator("#jobs .sideways i:not(.each)").getAttribute("data-amount").then(Number);
+    await a.page.locator(".who.idle").first().waitFor();
     await late.touch({ id: 1, x: 100, y: 300 });
-    await a.waitToSee("the gate held open", s => s.players[2]!.left);
+    await late.touch({ id: 1, x: 250, y: 300 });
+    await until(async () => await push(a) === 1 && await push(b) === 1, 5000, async () => `the late player's push, not ${await push(a)}`);
+    await a.keys("ArrowLeft");
+    await until(async () => await push(a) === 0 && await push(late) === 0, 5000, async () => `nothing left of two opposite pushes, not ${await push(a)}`);
+    await a.keys();
     if (shot("three")) await Promise.all([a.picture(shot("three-players-computer") as string), late.picture(shot("three-players-phone") as string)]);
     await late.touch();
 
@@ -246,7 +272,6 @@ async function comeAndGo(): Promise<void> {
     await a.waitToSee("the same jobs", s => s.players.map(player => player.job).join() === "1,2");
     await late.leave();
     await a.waitToSee("both tilts", s => s.players.length === 1 && me(s).job === 3);
-    // The two gates have nobody, and one player finishes the round.
     const end = await drive(a, "keys", s => s.round !== null && s.round.progress >= 1, 60_000);
     assert(end.round!.progress >= 1, "alone, the ball didn't reach the first checkpoint");
     noErrors([a, late]);
@@ -267,7 +292,13 @@ async function alone(): Promise<void> {
     assert(end.round!.done);
     assert.equal(end.round!.progress, 3);
     console.log(`  alone, dragging: three pictures in ${(end.round!.ticks / 60).toFixed(1)} s`);
+    await tab.press("Back to games");
     await cards(tab);
+    // The room that opens for the link goes on at the same level.
+    const level = () => tab.page.locator(".level:visible").allInnerTexts();
+    assert.deepEqual(await level(), ["Level 2"]);
+    await openRoom(tab);
+    await until(async () => isDeepStrictEqual(await level(), ["Level 2"]), 5000, async () => `the level in the room, not ${await level()}`);
     // And both engines, one with each half of the screen.
     await tap(tab, ENGINES);
     await playing(tab, ENGINES);
@@ -283,32 +314,38 @@ async function alone(): Promise<void> {
   }
 }
 
+/** An iPhone's Safari doesn't tell whether the page may feel the tilt. */
+const asIphone = () => { navigator.permissions.query = async () => { throw new TypeError("unknown name"); }; };
+
 /** Every reason for having no tilt has its own words, and dragging works in each. */
 async function tilting(): Promise<void> {
   const phones: Record<string, { before?: () => void; expect: RegExp; log?: string }> = {
-    refused: { expect: /wasn't allowed on this phone\. Drag/, log: "refused", before: () => {
+    refused: { expect: /wasn't allowed on this phone\. Drag here/, log: "refused", before: () => {
       Object.assign(DeviceOrientationEvent, { requestPermission: async () => { (window as any).tapped = navigator.userActivation.isActive; return "denied"; } });
     } },
-    failed: { expect: /went wrong\. Drag/, log: "failed", before: () => {
+    failed: { expect: /went wrong\. Drag here/, log: "failed", before: () => {
       Object.assign(DeviceOrientationEvent, { requestPermission: async () => { (window as any).tapped = navigator.userActivation.isActive; throw new DOMException("No tap", "NotAllowedError"); } });
     } },
-    silent: { expect: /sends no readings\. Drag/, log: "silent" },
+    silent: { expect: /Tilt isn't working on this phone\. Drag here/, log: "silent" },
   };
   await Promise.all(Object.entries(phones).map(async ([name, { before, expect, log }]) => {
-    const tab = await Tab.open(url, GPU, PHONE, before);
+    const tab = await Tab.open(url, GPU, PHONE, before, before && asIphone);
     try {
       await tab.waitForPanel(START);
-      assert.match(await words(tab), /Tilt your phone/);
+      // Who needn't ask knows it before the first vote.
+      await tab.page.locator(".hint").first().filter({ hasText: before ? /Tilt your phone/ : /Drag on the screen/ }).waitFor({ timeout: 5000 });
       await tap(tab, MARBLE);
       await playing(tab, MARBLE);
       await tab.page.locator("#notice").filter({ hasText: expect }).waitFor({ timeout: 5000 });
       if (before) assert.equal(await tab.page.evaluate(() => (window as any).tapped), true, "the phone wasn't asked in the tap");
       assert.match(await hint(tab), /Drag/);
-      assert(!await tab.page.locator("#allow, #level").first().isVisible());
+      assert(!await tab.page.locator("#allow, #center").first().isVisible());
       if (shot("tilt")) await tab.picture(shot(`tilt-${name}`) as string);
       await tab.touch({ id: 1, x: 180, y: 400 });
       await tab.touch({ id: 1, x: 290, y: 400 });
-      await tab.waitToSee("the ball dragged right", s => s.round!.vx > 0.3);
+      await tab.waitToSee("the ball dragged right", s => s.players[0]!.x === 1);
+      assert.equal(await tab.page.locator("#pad").evaluate(pad => getComputedStyle(pad).getPropertyValue("--x")), "1.00");
+      if (shot("tilt")) await tab.picture(shot(`tilt-${name}-dragged`) as string);
       assert.deepEqual(await tab.asks(), { x: 1, y: 0, left: false, right: true });
       await tab.touch();
       await waitForLog(`tilt ${log}`, line => line.type === "tilt_problem" && line.problem === log);
@@ -317,6 +354,109 @@ async function tilting(): Promise<void> {
       await tab.close();
     }
   }));
+}
+
+/** A sensor that gets stuck is noticed and told, and so is its coming back. One without the usual sensor uses the other. */
+async function stuckTilt(): Promise<void> {
+  await Promise.all([async () => {
+    // Stuck at flat on the table from the start, and then it wakes up in the player's hand.
+    const tab = await Tab.open(url, GPU, PHONE);
+    try {
+      await tab.waitForPanel(START);
+      await tab.hold(0, 0);
+      tab.freeze();
+      await tap(tab, MARBLE);
+      await playing(tab, MARBLE);
+      await tab.page.locator("#pad").waitFor({ timeout: 8000 });
+      await tab.hold(HELD, 0);
+      await tab.page.locator("#pad").waitFor({ state: "hidden", timeout: 5000 });
+      await tab.page.waitForTimeout(500);
+      assert(Math.abs((await tab.asks()).y) < 0.1, "what was level while the sensor was stuck still counts");
+      noErrors([tab]);
+    } finally {
+      await tab.close();
+    }
+  }, async () => {
+    const tab = await Tab.open(url, GPU, PHONE);
+    try {
+      await tab.waitForPanel(START);
+      await tab.hold(HELD, 0);
+      await tap(tab, MARBLE);
+      await playing(tab, MARBLE);
+      await tab.page.getByRole("button", { name: "Center" }).waitFor();
+      tab.freeze();
+      await tab.page.locator("#notice").filter({ hasText: /doesn't feel you tilt it\. Drag here/ }).waitFor({ timeout: 8000 });
+      assert(await tab.page.locator("#pad").isVisible());
+      assert.match(await hint(tab), /Drag/);
+      await waitForLog("the stuck sensor", line => line.type === "tilt_problem" && line.problem === "still");
+      await tab.hold(HELD - 12, 0);
+      await tab.page.locator("#pad").waitFor({ state: "hidden", timeout: 5000 });
+      await tab.waitToSee("the tilt felt again", s => s.players[0]!.y > 0.5);
+      noErrors([tab]);
+    } finally {
+      await tab.close();
+    }
+  }, async () => {
+    const tab = await Tab.open(url, GPU, PHONE, () => {
+      (window as any).pull = { x: 0, y: 7, z: 7 };
+      // The usual sensor says one thing for ever.
+      setInterval(() => {
+        window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 0, gamma: 0 }));
+        const { x, y, z } = (window as any).pull;
+        window.dispatchEvent(new DeviceMotionEvent("devicemotion", { accelerationIncludingGravity: { x: x + Math.random() * 0.1, y, z }, interval: 16 }));
+      }, 16);
+    });
+    try {
+      await tab.waitForPanel(START);
+      assert.match(await words(tab), /Tilt your phone/);
+      await tap(tab, MARBLE);
+      await playing(tab, MARBLE);
+      await tab.page.waitForTimeout(4000);
+      assert(!await tab.page.locator("#notice").isVisible(), "the other sensor isn't used");
+      assert(Math.abs((await tab.asks()).x) < 0.1);
+      // Its right side down: the pull of the earth then goes to the right, and it measures the other way.
+      await tab.page.evaluate(() => { (window as any).pull = { x: -3, y: 6.6, z: 6.6 }; });
+      await tab.waitToSee("the tilt to the right", s => s.players[0]!.x > 0.9);
+      noErrors([tab]);
+    } finally {
+      await tab.close();
+    }
+  }].map(run => run()));
+}
+
+/** As many as fit, on two teams, and one more who is told that the room is full. */
+async function fullRoom(): Promise<void> {
+  const tabs: Tab[] = [];
+  try {
+    const small = { viewport: { width: 480, height: 320 } };
+    const link = await party(tabs, small, PHONE, small, small, small, small, small, small);
+    const extra = await Tab.open(link, GPU, small);
+    try {
+      await extra.waitForPanel(/room is full/, 40_000);
+    } finally {
+      await extra.close();
+    }
+    const phone = tabs[1]!;
+    assert.equal(await phone.page.locator("#people .badge").count(), 8);
+    await fits(phone, "cards for eight", "#title, #clock, #mute, #people, .card, #vote #room");
+    if (shot("eight")) await phone.picture(shot("eight-cards") as string);
+    await Promise.all(tabs.map((tab, i) => i === 1 ? tap(tab, MARBLE) : vote(tab, MARBLE)));
+    await Promise.all(tabs.map(tab => playing(tab, MARBLE)));
+    await Promise.all(tabs.map(tab => tab.waitToSee("two teams of four", s => s.players.map(player => player.job).join() === "1,2,1,2,1,2,1,2")));
+    await phone.page.waitForTimeout(500);
+    await fits(phone, "a round for eight", "#back, #goal, #score, #notice, #pad, #center, #mine, .team");
+    if (shot("eight")) await Promise.all([phone.picture(shot("eight-phone") as string), tabs[0]!.picture(shot("eight-computer") as string)]);
+    // Half of them have to want it.
+    await Promise.all(tabs.slice(0, 3).map(tab => tab.page.locator("#back").click()));
+    await phone.page.getByRole("button", { name: "Back to games 3/4" }).waitFor();
+    await phone.page.waitForTimeout(500);
+    assert.equal((await phone.see()).phase, "play");
+    await tabs[3]!.page.locator("#back").click();
+    await Promise.all(tabs.map(cards));
+    noErrors(tabs);
+  } finally {
+    await closeAll(tabs);
+  }
 }
 
 /** An iPhone asks when it votes for a tilt game. One that didn't vote gets a button. A computer never reads of tilting. */
@@ -329,7 +469,7 @@ async function asked(): Promise<void> {
         window.dispatchEvent(new Event("blur")); // the question takes the focus, and not every phone says that it is back
         return "granted";
       } });
-    });
+    }, asIphone);
     tabs.push(phone);
     await inRoom(phone);
     await phone.waitToSee("both", s => s.players.length === 2);
@@ -346,14 +486,15 @@ async function asked(): Promise<void> {
     assert.match(await words(phone), /asks before it lets the game/);
     if (shot("ask")) await phone.picture(shot("tilt-ask") as string);
     await allow.tap();
-    await phone.page.getByRole("button", { name: "Level" }).waitFor();
+    await phone.page.getByRole("button", { name: "Center" }).waitFor();
     assert.equal(await phone.page.evaluate(() => (window as any).asks), 1);
     assert(!await allow.isVisible());
     assert.match(await hint(phone), /Tilt forward and back/);
     await phone.hold(HELD - 20, 0);
     await computer.waitToSee("the phone tilted forward", s => s.players[1]!.y > 0.95);
-    // As it is held now is level.
-    await phone.page.getByRole("button", { name: "Level" }).tap();
+    // As it has been held for a moment is level.
+    await phone.page.waitForTimeout(1500);
+    await phone.page.getByRole("button", { name: "Center" }).tap();
     await computer.waitToSee("the phone level again", s => s.players[1]!.y === 0);
 
     // The same lean on its side, once the screen has turned.
@@ -534,11 +675,29 @@ async function languages(): Promise<void> {
   }
 }
 
+/** Fails unless everything that `selector` finds is on the screen, large enough, and covers nothing else. */
+async function fits(tab: Tab, name: string, selector: string): Promise<void> {
+  const { width, height } = tab.page.viewportSize()!;
+  const boxes = await tab.page.locator(selector).evaluateAll(all => all.filter(e => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === "fixed").map(e => {
+    const { left, top, right, bottom } = e.getBoundingClientRect();
+    return { what: e.id || (e as HTMLElement).innerText.replaceAll("\n", " "), button: e.tagName === "BUTTON", left, top, right, bottom };
+  }));
+  assert(boxes.length > 2);
+  for (const box of boxes) {
+    assert(box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5, `${name}: ${box.what} is off the screen`);
+    if (box.button) assert(box.right - box.left >= 44 && box.bottom - box.top >= 43.5, `${name}: ${box.what} is too small`);
+    for (const other of boxes) {
+      assert(box === other || box.right <= other.left + 0.5 || other.right <= box.left + 0.5 || box.bottom <= other.top + 0.5 || other.bottom <= box.top + 0.5,
+        `${name}: ${box.what} covers ${other.what}`);
+    }
+  }
+}
+
 /** At each size everything is on the screen, large enough, and covers nothing else. */
 async function layout(phone: boolean, t: Words = en): Promise<void> {
   const language = t === en ? "" : "-pt";
   const tab = await Tab.open(url, GPU, { ...(phone ? PHONE : { viewport: { width: 1280, height: 800 } }), locale: t === en ? "en-US" : "pt-BR" }, phone ? canShare : undefined);
-  const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #level, #allow, #mine, .worker";
+  const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #pad, #center, #allow, #mine, .team";
   async function check(state: string, selector: string): Promise<void> {
     if (!phone) return checkSize(state, selector, 1280, 800);
     await checkSize(state, selector, 360, 740);
@@ -553,26 +712,15 @@ async function layout(phone: boolean, t: Words = en): Promise<void> {
     const colors = await tab.picture(shot(name) as string | undefined);
     // Behind the cards there is little to see.
     assert(colors > (selector === inVote ? 10 : 300), `${name}: the canvas has only ${colors} colors`);
-    const boxes = await tab.page.locator(selector).evaluateAll(all => all.filter(e => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === "fixed").map(e => {
-      const { left, top, right, bottom } = e.getBoundingClientRect();
-      return { what: e.id || (e as HTMLElement).innerText.replaceAll("\n", " "), button: e.tagName === "BUTTON", left, top, right, bottom };
-    }));
-    assert(boxes.length > 2);
-    for (const box of boxes) {
-      assert(box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5, `${name}: ${box.what} is off the screen`);
-      if (box.button) assert(box.right - box.left >= 44 && box.bottom - box.top >= 43.5, `${name}: ${box.what} is too small`);
-      for (const other of boxes) {
-        assert(box === other || box.right <= other.left + 0.5 || other.right <= box.left + 0.5 || box.bottom <= other.top + 0.5 || other.bottom <= box.top + 0.5,
-          `${name}: ${box.what} covers ${other.what}`);
-      }
-    }
+    await fits(tab, name, selector);
   }
   try {
     await tab.waitForPanel(new RegExp(t.room.start.replace("?", "\\?")));
     assert.equal(await tab.page.title(), t.title);
     await check("cards-alone", inVote);
     await tab.press(phone ? t.room.share : t.room.copy);
-    await tab.waitForPanel(new RegExp(t.room.count(1, 4)), 40_000);
+    await tab.waitForPanel(new RegExp(t.room.count(1, 8)), 60_000);
+    forgetTries(tab);
     await check("cards-room", inVote);
     await tab.press(t.room.copy);
     await until(async () => { const says = await tab.panel(); return says.includes(t.room.copied) || says.includes(t.room.selected); }, 5000, async () => "the link to be copied");
@@ -768,6 +916,8 @@ const checks: Record<string, readonly [browsers: number, check: () => Promise<vo
   "a phone without tilt": [3, tilting],
   "every screen on a phone, upright and on its side": [1, () => layout(true)],
   "every screen on a computer": [1, () => layout(false)],
+  "a full room": [9, fullRoom],
+  "a stuck tilt sensor, and the other one": [3, stuckTilt],
   "a tie": [2, tie],
   "a connection lost mid-round": [1, cutOff],
   "letting go": [1, lettingGo],

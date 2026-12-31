@@ -3,11 +3,11 @@ import {
   CanvasTexture, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshLambertMaterial, MeshMatcapMaterial, Path, Quaternion, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3,
   type MeshStandardMaterial,
 } from "three/webgpu";
-import { SEATS } from "../seats.ts";
-import { Jobs } from "../sim/jobs.ts";
-import { FIRST_GATE, FORWARD, GOAL_X, GOAL_Z, HALF, HOLE_RADIUS, Marble, RADIUS, SIDEWAYS } from "../sim/marble.ts";
-import { aim, blockShape, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
-import type { Holder, Sight, View } from "./game.ts";
+import { TEAM_COLORS } from "../seats.ts";
+import { FORWARD, Marble, SIDEWAYS } from "../sim/marble.ts";
+import { HALF, HOLE_RADIUS, Maze, RADIUS } from "../sim/maze.ts";
+import { aim, clearAway, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
+import type { Sight, View } from "./game.ts";
 
 /** Radians the board leans at full tilt, on the screen. */
 const LEAN = 0.2;
@@ -39,14 +39,14 @@ const boxes = (list: readonly number[]) => Array.from({ length: list.length / 4 
 });
 
 /** The board's plate, with real holes. */
-function plate(): ExtrudeGeometry {
+function plate(maze: Maze): ExtrudeGeometry {
   const edge = HALF + 0.45, round = 0.9, shape = new Shape();
   shape.moveTo(-edge + round, -edge);
   shape.lineTo(edge - round, -edge).quadraticCurveTo(edge, -edge, edge, -edge + round);
   shape.lineTo(edge, edge - round).quadraticCurveTo(edge, edge, edge - round, edge);
   shape.lineTo(-edge + round, edge).quadraticCurveTo(-edge, edge, -edge, edge - round);
   shape.lineTo(-edge, -edge + round).quadraticCurveTo(-edge, -edge, -edge + round, -edge);
-  for (const [x, z] of pairs(Marble.holes)) {
+  for (const [x, z] of pairs(maze.holes)) {
     const hole = new Path();
     hole.absarc(x, -z, HOLE_RADIUS, 0, Math.PI * 2);
     shape.holes.push(hole);
@@ -62,10 +62,13 @@ export class MarbleView implements View<Marble> {
   readonly #ball: Mesh;
   readonly #turn = new Quaternion();
   readonly #at = new Vector3();
-  readonly #gates: { bar: Mesh; material: MeshStandardMaterial }[] = [];
+  /** What belongs to this maze, and which one it is. */
+  readonly #map = new Group();
+  #built = "";
+  #maze = new Maze();
   /** The arrows at the board's edges: right, left, forward and back. */
   readonly #arrows: { mesh: Mesh; material: MeshStandardMaterial; control: number; sign: number }[] = [];
-  readonly #flags: { mesh: Mesh; material: MeshStandardMaterial }[] = [];
+  #flags: MeshStandardMaterial[] = [];
   readonly #star: Mesh;
   readonly #confetti = new Confetti(0.35, 12);
   #cheered = false;
@@ -80,44 +83,11 @@ export class MarbleView implements View<Marble> {
     stand.add(new SphereGeometry(1.1, 24, 16), PAINT.cyan, [0, -1.3, 0]);
     this.scene.add(floor, stand.mesh());
 
-    const board = new Toy().add(plate(), PAINT.wood, [0, -THICK, 0], [-Math.PI / 2, 0, 0]);
-    for (const [x, z] of pairs(Marble.holes)) {
-      board.add(new TorusGeometry(HOLE_RADIUS + 0.03, 0.07, 8, 28), PAINT.bark, [x, 0, z], [Math.PI / 2, 0, 0]);
-    }
-    const rim = HALF + 0.22;
-    for (const side of [-1, 1]) {
-      board.block(HALF * 2 + 0.9, WALL + THICK, 0.44, PAINT.oak, [0, (WALL - THICK) / 2, side * rim], 0.2);
-      board.block(0.44, WALL + THICK, HALF * 2 + 0.9, PAINT.oak, [side * rim, (WALL - THICK) / 2, 0], 0.2);
-    }
-    for (const { x, z, width, depth } of boxes(Marble.walls)) board.block(width, WALL, depth, PAINT.oak, [x, WALL / 2, z], 0.16);
-    this.#board.add(board.mesh({ material: WOODEN }));
-
-    const goal = new Toy();
-    goal.add(new CylinderGeometry(0.95, 0.95, 0.06, 32), PAINT.lime, [GOAL_X, 0.02, GOAL_Z]);
-    goal.add(new CylinderGeometry(0.62, 0.62, 0.06, 32), PAINT.wood, [GOAL_X, 0.04, GOAL_Z]);
-    this.#board.add(goal.mesh({ casts: false }));
-
     const star = new Toy().add(new CylinderGeometry(0.09, 0.09, 2, 10), PAINT.oak, [0, 1, 0]);
     star.add(new ConeGeometry(0.6, 1.2, 3), PAINT.lime, [0.6, 1.6, 0], [0, 0, -Math.PI / 2]);
     this.#star = star.mesh();
-    this.#star.position.set(GOAL_X - 0.75, 0, GOAL_Z - 0.75);
-    this.#board.add(this.#star);
+    this.#board.add(this.#map, this.#star);
 
-    pairs(Marble.checkpoints).slice(1).forEach(([x, z]) => {
-      const material = glossy(FREE);
-      const mesh = new Mesh(new TorusGeometry(0.62, 0.09, 8, 32), material);
-      mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(x, 0.03, z);
-      this.#board.add(mesh);
-      this.#flags.push({ mesh, material });
-    });
-    for (const { x, z, width } of boxes(Marble.gates)) {
-      const material = glossy(FREE), bar = new Mesh(blockShape(width - 0.1, WALL * 1.15, 0.34, 0.14), material);
-      bar.position.set(x, WALL / 2, z);
-      bar.castShadow = true;
-      this.#board.add(bar);
-      this.#gates.push({ bar, material });
-    }
     const arrow = new ConeGeometry(0.55, 0.85, 3);
     arrow.rotateX(Math.PI / 2); // it points to +z, lying flat
     for (const [control, sign, x, z, turn] of [
@@ -141,10 +111,47 @@ export class MarbleView implements View<Marble> {
     this.scene.add(this.#board);
   }
 
-  show({ round, players, now, seconds }: Sight<Marble>): void {
+  /** Makes the same maze as the match, and builds it if it isn't there yet. */
+  #build(seed: number, level: number): void {
+    const name = `${seed} ${level}`;
+    if (name === this.#built) return;
+    this.#built = name;
+    const maze = this.#maze;
+    maze.build(seed, level);
+    clearAway(this.#map);
+
+    const board = new Toy().add(plate(maze), PAINT.wood, [0, -THICK, 0], [-Math.PI / 2, 0, 0]);
+    for (const [x, z] of pairs(maze.holes)) {
+      board.add(new TorusGeometry(HOLE_RADIUS + 0.03, 0.07, 8, 28), PAINT.bark, [x, 0, z], [Math.PI / 2, 0, 0]);
+    }
+    const rim = HALF + 0.22;
+    for (const side of [-1, 1]) {
+      board.block(HALF * 2 + 0.9, WALL + THICK, 0.44, PAINT.oak, [0, (WALL - THICK) / 2, side * rim], 0.2);
+      board.block(0.44, WALL + THICK, HALF * 2 + 0.9, PAINT.oak, [side * rim, (WALL - THICK) / 2, 0], 0.2);
+    }
+    for (const { x, z, width, depth } of boxes(maze.walls)) board.block(width, WALL, depth, PAINT.oak, [x, WALL / 2, z], 0.13);
+
+    const goal = new Toy();
+    goal.add(new CylinderGeometry(0.95, 0.95, 0.06, 32), PAINT.lime, [maze.goalX, 0.02, maze.goalZ]);
+    goal.add(new CylinderGeometry(0.62, 0.62, 0.06, 32), PAINT.wood, [maze.goalX, 0.04, maze.goalZ]);
+    this.#map.add(board.mesh({ material: WOODEN }), goal.mesh({ casts: false }));
+    const corner = maze.size() / 2 - 0.45;
+    this.#star.position.set(maze.goalX - corner, 0, maze.goalZ - corner);
+
+    this.#flags = pairs(maze.checkpoints).slice(1).map(([x, z]) => {
+      const material = glossy(FREE), mesh = new Mesh(new TorusGeometry(0.62, 0.09, 8, 32), material);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set(x, 0.03, z);
+      this.#map.add(mesh);
+      return material;
+    });
+  }
+
+  show({ round, pushes, now, seconds }: Sight<Marble>): void {
+    this.#build(round?.seed ?? 7, round?.level ?? 3);
     const lean = round ? round.lean : { x: Math.sin(now * 1.1) * 0.7, y: Math.cos(now * 0.8) * 0.7 };
     this.#board.rotation.set(-lean.y * LEAN, 0, -lean.x * LEAN);
-    const place = round ? round.position : { x: Math.sin(now * 0.9) * 1.1 + 4.4, y: 0, z: 1.4 + Math.cos(now * 0.9) * 0.7 };
+    const place = round ? round.position : { x: this.#maze.checkpoints[0]! + Math.sin(now * 0.9) * 0.5, y: 0, z: this.#maze.checkpoints[1]! + Math.cos(now * 0.9) * 0.5 };
     const x = place.x - this.#at.x, z = place.z - this.#at.z, far = Math.hypot(x, z);
     if (far > 0.0001 && far < 1) {
       this.#turn.setFromAxisAngle(new Vector3(z / far, 0, -x / far), far / RADIUS);
@@ -153,20 +160,14 @@ export class MarbleView implements View<Marble> {
     this.#at.set(place.x, 0, place.z);
     this.#ball.position.set(place.x, RADIUS + place.y, place.z);
 
-    const holder = (control: number): Holder | undefined => players.find(player => Jobs.has(player.job, control));
     for (const { mesh, material, control, sign } of this.#arrows) {
-      const by = holder(control), push = by ? Math.max(0, sign * (control === SIDEWAYS ? by.x : by.y)) : Math.max(0, sign * (control === SIDEWAYS ? lean.x : lean.y));
-      paint(material, by ? SEATS[by.seat]!.color : FREE, 0.1 + push * 0.6);
+      const by = pushes[control], push = Math.max(0, sign * (control === SIDEWAYS ? by?.x ?? lean.x : by?.y ?? lean.y));
+      paint(material, by ? TEAM_COLORS[control]! : FREE, 0.1 + push * 0.6);
       mesh.scale.setScalar(0.85 + push * 0.55);
     }
-    this.#gates.forEach(({ bar, material }, i) => {
-      const by = holder(FIRST_GATE + i), open = !by || by.left || by.right;
-      paint(material, by ? SEATS[by.seat]!.color : FREE, open ? 0.35 : 0.1);
-      bar.position.y += ((open ? -WALL * 0.66 : WALL / 2) - bar.position.y) * Math.min(1, seconds * 16);
-    });
-    this.#flags.forEach(({ material }, i) => paint(material, round && round.progress > i ? PAINT.lime : FREE, round && round.progress > i ? 0.4 : 0));
+    this.#flags.forEach((material, i) => paint(material, round && round.progress > i ? PAINT.lime : FREE, round && round.progress > i ? 0.4 : 0));
     this.#star.rotation.y = Math.sin(now * 2) * 0.3;
-    if (round?.done && !this.#cheered) this.#confetti.burst(GOAL_X, 1, GOAL_Z, 6);
+    if (round?.done && !this.#cheered) this.#confetti.burst(this.#maze.goalX, 1, this.#maze.goalZ, 6);
     this.#cheered = round?.done ?? false;
     this.#confetti.move(seconds);
   }

@@ -1,5 +1,6 @@
 import { after, Match, simulate, Simulated, type i32 } from "@purrnet/cheetah";
-import { ABSENT, Jobs } from "./jobs.ts";
+import { DICE_SIDES } from "./dice.ts";
+import { ABSENT, ALONE, BOTH, EVEN, Jobs, NO_TEAM, ODD } from "./jobs.ts";
 import { NO_VOTE, Player } from "./player.ts";
 import { Begin, Happened, News, Round } from "./round.ts";
 
@@ -8,7 +9,6 @@ export enum Phase { Vote, Tie, Play, Result }
 /** Ticks, 60 a second. */
 export const VOTE_TICKS = 900;
 export const ALL_VOTED_TICKS = 180;
-export const RESULT_TICKS = 300;
 /** The highlight stays this long on the winner of a tie. */
 export const WINNER_TICKS = 60;
 /** How often it hops before that, and how long it stays on the first game. Each stay is a bit longer than the last. */
@@ -28,11 +28,14 @@ export class Party extends Simulated {
   static hops: i32 = 0;
   /** The game that is played or was played last. */
   static game: i32 = NO_VOTE;
+  /** The level each game goes on with, by its number. */
+  static levels: i32[] = [];
 
   @simulate @after(Player) static run() {
     let present: i32 = 0;
     let voted: i32 = 0;
     let leaving: i32 = 0;
+    let ready: i32 = 0;
     const votes: i32[] = [];
     for (const player of Player.findAll()) {
       present++;
@@ -41,7 +44,11 @@ export class Party extends Simulated {
         voted++;
         votes.push(player.vote);
       }
+      for (let i: i32 = 0; i < player.brought.length; i += 2) Party.reach(player.brought[i]!, player.brought[i + 1]!);
+      player.brought.length = 0;
+      if (Party.phase !== Phase.Result) player.ready = false; // pressed for the level before, and heard too late
       if (player.leaving) leaving++;
+      if (player.ready) ready++;
     }
 
     if (Party.phase === Phase.Vote) {
@@ -69,11 +76,12 @@ export class Party extends Simulated {
         if (!round.done) continue;
         Match.send(Happened, { what: News.Finished, game: Party.game, value: round.ticks });
         Party.phase = Phase.Result;
-        Party.left = RESULT_TICKS;
+        Party.reach(Party.game, round.level + 1);
       }
     } else {
-      Party.left--;
-      if (Party.left <= 0) Party.showCards();
+      Party.share();
+      if (Party.enough(ready, present)) Party.play();
+      else if (Party.enough(leaving, present)) Party.showCards();
     }
   }
 
@@ -115,9 +123,9 @@ export class Party extends Simulated {
     return FIRST_HOP_TICKS + Math.floor(hops * hops / 5);
   }
 
-  /** Whether enough of the players want to go back: at least half. */
-  static enough(leaving: i32, present: i32): boolean {
-    return leaving > 0 && leaving * 2 >= present;
+  /** Whether enough of the players want the same: at least half. */
+  static enough(asking: i32, present: i32): boolean {
+    return asking > 0 && asking * 2 >= present;
   }
 
   static close(votes: i32[]): void {
@@ -136,15 +144,33 @@ export class Party extends Simulated {
 
   static begin(game: i32, tie: boolean): void {
     Party.game = game;
-    Party.phase = Phase.Play;
-    Party.left = 0;
+    Party.reach(game, 1);
+    for (const player of Player.findAll()) player.team = NO_TEAM;
+    Match.send(Happened, { what: News.Chosen, game, value: tie ? 1 : 0 });
+    Party.play();
+  }
+
+  /** Goes on with a game at this level, unless it is further already. */
+  static reach(game: i32, level: i32): void {
+    if (!Party.games.includes(game)) return;
+    while (Party.levels.length <= game) Party.levels.push(1);
+    if (level > Party.levels[game]!) Party.levels[game] = level;
+  }
+
+  /** Starts the level that is next in the game, with a new map. */
+  static play(): void {
+    for (const round of Round.findAll()) round.destroy();
     for (const player of Player.findAll()) {
       player.job = 0;
       player.leaving = false;
+      player.ready = false;
+      player.still = 0; // waiting for the round isn't resting
     }
-    Match.send(Happened, { what: News.Chosen, game, value: tie ? 1 : 0 });
-    Match.send(Begin, { game });
-    Match.send(Happened, { what: News.Started, game, value: 0 });
+    Party.phase = Phase.Play;
+    Party.left = 0;
+    const level: i32 = Party.levels[Party.game]!;
+    Match.send(Begin, { game: Party.game, level, seed: 1 + Math.floor(Math.random() * (DICE_SIDES - 1)) });
+    Match.send(Happened, { what: News.Started, game: Party.game, value: level });
   }
 
   static showCards(): void {
@@ -152,6 +178,7 @@ export class Party extends Simulated {
     for (const player of Player.findAll()) {
       player.vote = NO_VOTE;
       player.leaving = false;
+      player.ready = false;
       player.job = 0;
     }
     Party.phase = Phase.Vote;
@@ -160,14 +187,17 @@ export class Party extends Simulated {
     Party.tied = [];
   }
 
-  /** Gives everyone their controls again, since someone may have joined or left. */
+  /** Gives everyone their team and its controls again, since someone may have joined or left. */
   static share(): void {
     for (const round of Round.findAll()) {
-      let jobs: i32[] = [];
-      for (let seat: i32 = 0; seat < Player.seats.length; seat++) jobs.push(ABSENT);
-      for (const player of Player.findAll()) jobs[player.seat] = player.job;
-      jobs = Jobs.assign(jobs, round.needed, round.extra, round.shares);
-      for (const player of Player.findAll()) player.job = jobs[player.seat]!;
+      let teams: i32[] = [];
+      for (let seat: i32 = 0; seat < Player.seats.length; seat++) teams.push(ABSENT);
+      for (const player of Player.findAll()) teams[player.seat] = player.team;
+      teams = Jobs.teams(teams);
+      for (const player of Player.findAll()) {
+        player.team = teams[player.seat]!;
+        player.job = player.team === ODD ? round.odd : player.team === EVEN ? round.even : player.team === BOTH ? ALONE : 0;
+      }
     }
   }
 }

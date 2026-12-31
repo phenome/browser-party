@@ -46,7 +46,7 @@ export const EVENTS = {
   player_left: { room: optional(room), player, players: count },
   voted: { game: plain },
   chosen: { game: plain, tie: flag },
-  round_started: { game: plain, players: count },
+  round_started: { game: plain, level: optional(count), players: count },
   role: { game: plain, role: plain },
   /** The ball fell or the ship crashed. `nth` counts them in the round. */
   setback: { game: plain, nth: count },
@@ -54,7 +54,7 @@ export const EVENTS = {
   back_to_games: { game: plain, asked: count },
   /** What the player holds the game with, when it changes. */
   control: { control: oneOf("tilt", "drag", "keys", "button") },
-  tilt_problem: { problem: oneOf("refused", "failed", "silent"), reason: optional(words) },
+  tilt_problem: { problem: oneOf("refused", "failed", "silent", "still"), reason: optional(words) },
   error: { message: words },
   rejection: { message: words },
   fatal: { message: words },
@@ -169,7 +169,7 @@ const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const near = (n: number) => String(Math.round(n * 100) / 100);
 
 const CONTROLS = { tilt: "tilt", drag: "a drag on the screen", keys: "the keyboard", button: "a finger or mouse button held down" };
-const TILT = { refused: "it wasn't allowed", failed: "asking for it failed", silent: "allowed, but no readings came" };
+const TILT = { refused: "it wasn't allowed", failed: "asking for it failed", silent: "allowed, but no readings came", still: "the readings stopped changing" };
 const SETBACKS: Record<string, string> = { "Shared Marble": "fall", "One Engine Each": "crash" };
 
 /** The event in words. */
@@ -186,7 +186,7 @@ export function describe(e: Line): string {
     case "player_left": return `saw player ${e.player} leave, ${times(e.players, "player")} there`;
     case "voted": return `voted for ${e.game}`;
     case "chosen": return `THE VOTE: ${e.game}${e.tie ? ", by tiebreak" : ""}`;
-    case "round_started": return `ROUND of ${e.game} started, ${times(e.players, "player")}`;
+    case "round_started": return `ROUND of ${e.game} started${e.level === undefined ? "" : ` at level ${e.level}`}, ${times(e.players, "player")}`;
     case "role": return `has ${e.role} in ${e.game}`;
     case "setback": return `${e.game}: ${SETBACKS[e.game] ?? "setback"} number ${e.nth}`;
     case "finished": return `ROUND of ${e.game} finished in ${near(e.seconds)} s`;

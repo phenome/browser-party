@@ -35,8 +35,8 @@ export interface Seen {
   left: number; game: number; lit: number;
   room: string;
   /** By seat. `me` marks this page's. */
-  players: { seat: number; me: boolean; vote: number; job: number; x: number; y: number; left: boolean; right: boolean }[];
-  round: (Sight & { ticks: number; setbacks: number; done: boolean; held: number }) | null;
+  players: { seat: number; me: boolean; vote: number; team: number; job: number; ready: boolean; x: number; y: number; left: boolean; right: boolean }[];
+  round: (Sight & { setbacks: number; done: boolean; held: number }) | null;
 }
 
 export class Tab {
@@ -59,7 +59,7 @@ export class Tab {
     });
   }
 
-  static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }, before?: () => void): Promise<Tab> {
+  static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }, ...before: ((() => void) | undefined)[]): Promise<Tab> {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--headless=new", "--mute-audio", ...flags] });
     try {
       const page = await browser.newPage(device);
@@ -79,7 +79,7 @@ export class Tab {
         window.WebSocket = record(WebSocket);
         window.RTCPeerConnection = record(RTCPeerConnection);
       });
-      if (before) await page.addInitScript(before);
+      for (const script of before) if (script) await page.addInitScript(script);
       await page.goto(url);
       return tab;
     } catch (e) {
@@ -97,6 +97,7 @@ export class Tab {
   }
   /** Leaves and closes the browser. Only killing it would keep its room for another half a minute, and a network may have only a few. */
   async close(): Promise<void> {
+    this.freeze();
     await this.leave().catch(() => {});
     await this.#browser.close();
   }
@@ -120,8 +121,9 @@ export class Tab {
     const round = [...sim.entities(Round)][0] as (Round & Record<string, any>) | undefined;
     return {
       phase: phases[Party.phase]!, left: Party.left, game: Party.game, lit: Party.lit, room: Session.room,
-      players: [...sim.entities(Player)].map(({ seat, isOwner, vote, job, x, y, left, right }) => ({ seat, me: isOwner, vote, job, x, y, left, right })).sort((a, b) => a.seat - b.seat),
+      players: [...sim.entities(Player)].map(({ seat, isOwner, vote, team, job, ready, x, y, left, right }) => ({ seat, me: isOwner, vote, team, job, ready, x, y, left, right })).sort((a, b) => a.seat - b.seat),
       round: round ? {
+        seed: round.seed, level: round.level,
         x: round.position.x, y: round.position.y, z: round.position.z, vx: round.velocity?.x ?? 0, vy: round.velocity?.y ?? 0,
         progress: round.progress, angle: round.angle ?? 0, spin: round.spin ?? 0, yaw: round.yaw ?? 0, pitch: round.pitch ?? 0, roll: round.roll ?? 0,
         ticks: round.ticks, setbacks: round.setbacks, done: round.done, held: round.held ?? 0,
@@ -138,7 +140,24 @@ export class Tab {
   #send: CDPSession["send"] = async (method, params) => (await (this.#cdp ??= this.page.context().newCDPSession(this.page))).send(method, params);
 
   /** Holds the phone so. `beta` is how far its top edge is raised and `gamma` how far its left one is, in degrees. */
-  hold = (beta: number, gamma: number) => this.#send("DeviceOrientation.setDeviceOrientationOverride", { alpha: 0, beta, gamma });
+  async hold(beta: number, gamma: number): Promise<void> {
+    this.#held = { beta, gamma };
+    await this.#tremble();
+    this.#hand ??= setInterval(() => void this.#tremble().catch(() => {}), 300); // the page may be gone
+  }
+  /** Nobody's hand is quite still. */
+  #tremble = () => {
+    const { beta, gamma } = this.#held, off = this.#shake = -this.#shake;
+    return this.#send("DeviceOrientation.setDeviceOrientationOverride", { alpha: 0, beta: beta + off, gamma });
+  };
+  #held = { beta: 0, gamma: 0 };
+  #shake = 0.1;
+  #hand: ReturnType<typeof setInterval> | undefined;
+  /** The sensor goes on saying the same. */
+  freeze(): void {
+    clearInterval(this.#hand);
+    this.#hand = undefined;
+  }
   /** Turns the phone, and its screen with it. */
   async turn(onItsSide: boolean): Promise<void> {
     const { width, height } = this.page.viewportSize()!, long = Math.max(width, height), short = Math.min(width, height);

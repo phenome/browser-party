@@ -10,28 +10,31 @@ function sight(play: Play): Sight {
   const at = round.position as Vec3;
   const pick = (name: string) => (round as unknown as Record<string, number>)[name] ?? 0;
   return {
+    seed: round.seed, level: round.level, ticks: round.ticks,
     x: at.x, y: at.y, z: at.z, vx: velocity.x, vy: velocity.y, progress: round.progress,
     angle: pick("angle"), spin: pick("spin"), yaw: pick("yaw"), pitch: pick("pitch"), roll: pick("roll"),
   };
 }
 
+/** A key is held or not, so whoever wants half of it taps. Ticks from one tap to the next. */
+const TAP = 15;
+
 /** Plays a round to its end, everything `late` ticks late, and returns its seconds and setbacks. */
-export function playThrough(game: number, players: number, late: number, keys: boolean, most = 180): { seconds: number; setbacks: number; done: boolean } {
-  const play = new Play(players).start(game), pilots = play.players.map(() => PILOTS[game]!(late / 60)), seen: Sight[] = [], held: number[][] = [];
+export function playThrough(game: number, players: number, late: number, keys: boolean, level = 1, most = 180): { seconds: number; setbacks: number; done: boolean } {
+  const play = new Play(players).start(game, level), pilots = play.players.map(() => PILOTS[game]!(late / 60)), seen: Sight[] = [], held: number[][] = [];
   while (Party.phase === Phase.Play && play.round!.ticks < most * 60) {
     seen.push(sight(play));
     const see = seen[Math.max(0, seen.length - 1 - late)]!;
     play.players.forEach((player, i) => {
       const hold: Held = {};
       const alone = Jobs.count(player.job) > 1;
-      for (let control = 0; control < 4; control++) {
+      for (let control = 0; control < 3; control++) {
         if (!Jobs.has(player.job, control)) continue;
         let wish = pilots[i]!(see, control);
-        if (keys && Math.abs(wish) < 1) wish = Math.abs(wish) > 0.25 ? Math.sign(wish) : 0;
+        if (keys) wish = play.tick % TAP < Math.abs(wish) * TAP ? Math.sign(wish) : 0;
         if (game === 1) Object.assign(hold, alone ? (control === 0 ? { left: wish > 0 } : { right: wish > 0 }) : { left: wish > 0, right: wish > 0 });
         else if (control === 1) hold.y = ramp(held, i, 1, wish);
-        else if (control === 0 || game === 2) hold.x = ramp(held, i, 0, wish);
-        else hold.left = wish > 0;
+        else hold.x = ramp(held, i, 0, wish);
       }
       play.hold(player.seat, hold);
     });
@@ -44,14 +47,16 @@ function ramp(held: number[][], player: number, axis: number, wish: number): num
   return mine[axis] = mine[axis]! + Math.max(-step, Math.min(step, wish - mine[axis]!));
 }
 
+/** Maps for each level and number of players. Each run has other ones, and MAPS=100 tries more. */
+const MAPS = Number(process.env.MAPS ?? 6);
+
 for (const [game, name] of [[0, "Shared Marble"], [1, "One Engine Each"], [2, "Shadow Match"]] as const) {
-  for (const players of [1, 2, 3, 4]) {
-    for (const late of [6, 12]) {
-      test(`${name} is won by ${players} with keys, ${Math.round(late * 1000 / 60)} ms late`, () => {
-        const result = playThrough(game, players, late, true);
-        if (process.env.SHOW) console.log(name, players, late, JSON.stringify(result));
-        expect(result.done).toBe(true);
-      });
+  test.each(Array.from({ length: 11 }, (_, i) => i + 1))(`${name}, level %p, is won on every map`, level => {
+    const results = Array.from({ length: MAPS }, (_, i) => playThrough(game, [2, 1, 8][i % 3]!, i % 2 ? 12 : 6, true, level));
+    if (process.env.SHOW) {
+      const middle = (pick: (one: (typeof results)[number]) => number) => results.map(pick).sort((a, b) => a - b)[results.length >> 1];
+      console.log(name, level, "seconds", middle(one => one.seconds), "most", Math.max(...results.map(one => one.seconds)), "setbacks", middle(one => one.setbacks), "most", Math.max(...results.map(one => one.setbacks)), "won", results.filter(one => one.done).length);
     }
-  }
+    expect(results.filter(one => !one.done)).toEqual([]);
+  });
 }

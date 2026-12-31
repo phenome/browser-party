@@ -8,7 +8,7 @@
     "build": "vite build && tsc",
     "preview": "vite preview",
     "logs": "bun devlog/timeline.ts",
-    "test": "bun test tests/unit",
+    "test": "bun test --parallel tests/unit",
     "test:tabs": "bun tests/tabs.ts"
   },
   "dependencies": {

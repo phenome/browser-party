@@ -56,7 +56,8 @@ export class Play {
     sent = [];
     objects = [];
     Player.seats = [];
-    Object.assign(Party, { games: [], phase: Phase.Vote, left: 0, tied: [], lit: -1, hops: 0, game: -1 });
+    Object.assign(Party, { games: [], phase: Phase.Vote, left: 0, tied: [], lit: -1, hops: 0, game: -1, levels: [] });
+    Sculpture.unseen = [];
     for (const game of [Marble, Ship, Sculpture]) game.offer();
     for (let i = 0; i < players; i++) this.join();
   }
@@ -65,7 +66,7 @@ export class Play {
   get round() { return [...Round.findAll()][0]; }
   get tick() { return tick; }
   /** Asks the round about a control. Cheetah lets only the match call these, and takes this for a page. */
-  ask<T extends "isHeld" | "pressed">(what: T, control: number): ReturnType<Round[T]> { return (this.round as any)[what](control); }
+  ask<T extends "isHeld" | "pressed" | "sideways" | "forward">(what: T, control: number): ReturnType<Round[T]> { return (this.round as any)[what](control); }
   seat = (seat: number): PlayerObject => this.players.find(player => player.seat === seat)!;
 
   join(): void { Player.join({ player: this.#nextOwner++ } as never); }
@@ -93,8 +94,9 @@ export class Play {
     }
   }
 
-  /** Votes a game in and waits for its round. */
-  start(game: number): this {
+  /** Votes a game in and waits for its round, in this level. */
+  start(game: number, level = 1): this {
+    Party.levels = [level, level, level];
     for (const player of this.players) player.choose(game);
     while (Party.phase !== Phase.Play) this.step();
     this.step();

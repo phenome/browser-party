@@ -2,6 +2,7 @@
 import { Session, type Simulation } from "@purrnet/cheetah";
 import type { Device } from "../src/hands.ts";
 import { onPlace, type Happening } from "../src/happenings.ts";
+import type { TiltProblem } from "../src/tilt.ts";
 import { Corrections } from "./corrections.ts";
 import { clean, MAX_BODY, MAX_EVENTS, MAX_NAME, MAX_WORDS, type Batch, type BROWSERS, type Event, type Sent, type SYSTEMS } from "./events.ts";
 
@@ -241,14 +242,14 @@ export const roomLost = quietly((reason: string) => {
 export const voted = quietly((game: string) => add({ type: "voted", game }));
 export const role = quietly((game: string, role: string) => add({ type: "role", game, role }));
 export const control = quietly((control: Device) => add({ type: "control", control }));
-export const tiltProblem = quietly((problem: "refused" | "failed" | "silent", reason?: string) =>
+export const tiltProblem = quietly((problem: TiltProblem, reason?: string) =>
   add({ type: "tilt_problem", problem, reason: reason === undefined ? undefined : short(reason) }));
 
 /** What happened to everyone at once. One page of a room reports it. */
 export const happened = quietly((what: Happening, game: string, value: number, players: number) => {
   switch (what) {
     case "chosen": return add({ type: "chosen", game, tie: value === 1 });
-    case "started": return add({ type: "round_started", game, players });
+    case "started": return add({ type: "round_started", game, level: value, players });
     case "setback": return add({ type: "setback", game, nth: value });
     case "finished": return add({ type: "finished", game, seconds: round(value / 60) });
     case "stopped": return add({ type: "back_to_games", game, asked: value });

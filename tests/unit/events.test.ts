@@ -24,6 +24,8 @@ test.each([
   [{ type: "back_to_games", game: "One Engine Each", asked: 2 }, "ROUND of One Engine Each ended: 2 players asked to go back"],
   [{ type: "control", control: "tilt" }, "plays with tilt"],
   [{ type: "tilt_problem", problem: "failed", reason: "NotAllowedError: no tap" }, "no tilt: asking for it failed (NotAllowedError: no tap)"],
+  [{ type: "round_started", game: "Shadow Match", level: 3, players: 2 }, "ROUND of Shadow Match started at level 3, 2 players"],
+  [{ type: "tilt_problem", problem: "still" }, "no tilt: the readings stopped changing"],
   [{ type: "tilt_problem", problem: "silent" }, "no tilt: allowed, but no readings came"],
 ])("%p is taken and reads well", (event, words) => {
   expect(take(event)).toMatchObject(event);

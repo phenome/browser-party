@@ -2,20 +2,22 @@
 import { PurrError, Session, Simulation } from "@purrnet/cheetah";
 import { keepAwake } from "./awake.ts";
 import { game as match } from "./game/game.js";
-import { tilts, type Game, type Holder } from "./games/game.ts";
+import { tilts, type Game } from "./games/game.ts";
 import { gameOf, GAMES } from "./games/index.ts";
 import { Hands } from "./hands.ts";
 import { onHappening } from "./happenings.ts";
 import { cardHint, meansOf, roundHint, tiltProblem } from "./hints.ts";
 import { Problem } from "./problem.ts";
-import { enterRoom, isCode, newCode, onRoomLost, type Trouble } from "./room.ts";
-import { Cards, RoomPanel, RoundScreen, showFatal, showResult, translatePage, type Job } from "./screen.ts";
+import { isCode, newCode, onRoomLost, reachRoom } from "./room.ts";
+import { Cards, RoomPanel, RoundScreen, showFatal, translatePage } from "./screen.ts";
 import { HOSTING } from "./settings.ts";
 import { Jobs } from "./sim/jobs.ts";
 import { HOPS, Party, Phase } from "./sim/party.ts";
 import { Player } from "./sim/player.ts";
 import { Round } from "./sim/round.ts";
 import { isMuted, mute, sound } from "./sounds.ts";
+import { membersOf, pushOn } from "./teams.ts";
+import { isProblem } from "./tilt.ts";
 import { openStage } from "./view/stage.ts";
 import { en } from "./words/en.ts";
 import { t, type Words } from "./words/index.ts";
@@ -55,12 +57,8 @@ async function loadMatch(canvas: HTMLCanvasElement): Promise<Simulation> {
   }
 }
 
-/** What may work a moment later, so the page tries again by itself. */
-const PASSING: ReadonlySet<Trouble> = new Set(["unreachable", "lost", "hostSilent"]);
-/** For how long it does, and the milliseconds in between. */
-const KEEP_TRYING = 15_000, PAUSE = 1500;
-
-function manageRoom(): RoomPanel {
+/** `leaving` hears that this match may end for a room, and `opened` that the room is a new one of this page. */
+function manageRoom(hear: { leaving(): void; opened(): void }): RoomPanel {
   const page = new URL(location.href), panel = new RoomPanel(link);
   /** The room this page is in, or on its way to. */
   let code = "";
@@ -88,26 +86,17 @@ function manageRoom(): RoomPanel {
     return enter(false, join);
   }
   async function enter(fresh: boolean, retry: () => void): Promise<void> {
-    const began = performance.now();
-    for (;;) {
-      await inSight();
-      let hidden = false; // a phone stops a page that is behind another app, such as the one the link was sent with
-      const hide = () => { hidden = true; };
-      document.addEventListener("visibilitychange", hide);
-      const result = await enterRoom(code, fresh);
-      document.removeEventListener("visibilitychange", hide);
-      if (result.ok) {
-        if (import.meta.env.DEV) log?.roomEntered(result.opened ? "open" : "join", code);
-        panel.room(page.href);
-        if (!fresh) panel.note(result.opened ? t.room.renewed : "");
-        return;
-      }
-      if (import.meta.env.DEV) log?.roomFailed(fresh ? "open" : "join", code, result.said);
-      if (!PASSING.has(result.trouble) || !hidden && performance.now() - began > KEEP_TRYING) {
-        return panel.failure(result.trouble, result.trouble === "otherVersion" ? () => location.reload() : retry, () => alone());
-      }
-      await new Promise(resolve => setTimeout(resolve, PAUSE));
+    const result = await reachRoom(code, fresh, {
+      before: hear.leaving,
+      failed: said => { if (import.meta.env.DEV) log?.roomFailed(fresh ? "open" : "join", code, said); },
+    });
+    if (!result.ok) {
+      return panel.failure(result.trouble, result.trouble === "otherVersion" ? () => location.reload() : retry, () => alone());
     }
+    if (import.meta.env.DEV) log?.roomEntered(result.opened ? "open" : "join", code);
+    if (result.opened) hear.opened();
+    panel.room(page.href);
+    if (!fresh) panel.note(result.opened ? t.room.renewed : "");
   }
   function alone(note?: string): void {
     setCode("");
@@ -127,17 +116,6 @@ function manageRoom(): RoomPanel {
   } else alone(asked && t.room.broken);
   return panel;
 }
-
-/** Resolves once the player can see the page. */
-const inSight = () => new Promise<void>(resolve => {
-  const look = () => {
-    if (document.hidden) return;
-    document.removeEventListener("visibilitychange", look);
-    resolve();
-  };
-  document.addEventListener("visibilitychange", look);
-  look();
-});
 
 /** The log is in English whatever the player reads. */
 const nameInLog = (id: number) => { const game = gameOf(id); return game ? en[game.key].name : String(id); };
@@ -176,7 +154,8 @@ async function main(): Promise<void> {
   });
   const screen = new RoundScreen({
     back: () => mine()?.askBack(!mine()!.leaving),
-    level: () => hands.tilt.level(),
+    next: () => mine()?.askNext(!mine()!.ready),
+    center: () => hands.tilt.level(),
     allow: () => void hands.tilt.ask(),
   });
   /** The round on the screen, and this player's job in it. */
@@ -186,10 +165,12 @@ async function main(): Promise<void> {
   let room: RoomPanel | undefined;
   /** The game this player wants or plays without a room. */
   let wanted: number | undefined;
+  /** The levels of the match, those of the one before it, and whether the match goes on with them. */
+  let levels: readonly number[] = [], left = levels, brings = false;
 
   hands.onDevice = device => { if (import.meta.env.DEV) log?.control(device); };
   hands.tilt.onState = (state, reason) => {
-    if (import.meta.env.DEV && (state === "refused" || state === "failed" || state === "silent")) log?.tiltProblem(state, reason);
+    if (import.meta.env.DEV && isProblem(state)) log?.tiltProblem(state, reason);
   };
   onHappening((what, id, value) => {
     if (what === "setback") sound("setback");
@@ -209,7 +190,7 @@ async function main(): Promise<void> {
     cards.hide();
     screen.open(game);
     document.querySelector("#round")!.append(panel);
-    hands.start(tilts(game));
+    hands.start();
     (document.activeElement as HTMLElement | null)?.blur();
     keepAwake(true);
   }
@@ -219,7 +200,6 @@ async function main(): Promise<void> {
     hands.stop();
     keepAwake(false);
     screen.close();
-    showResult(undefined);
     document.querySelector("#vote")!.append(panel);
   }
 
@@ -231,7 +211,7 @@ async function main(): Promise<void> {
     cards.show({
       players: players.map(({ seat, vote, isOwner }) => ({ seat, vote, me: isOwner })),
       seconds: !tie && Party.left > 0 ? Math.ceil(Party.left / TICKS) : undefined,
-      tied: tie ? Party.tied : [], lit: tie ? Party.lit : undefined, settled: tie && Party.hops === HOPS, last: Party.game,
+      tied: tie ? Party.tied : [], lit: tie ? Party.lit : undefined, settled: tie && Party.hops === HOPS, last: Party.game, levels: Party.levels,
     }, game => cardHint(game, hands.tilt.state));
     for (const { vote } of players) {
       const game = gameOf(vote);
@@ -245,38 +225,41 @@ async function main(): Promise<void> {
       exit();
       enter(round, game);
     }
-    const over = Party.phase === Phase.Result, own = hands.read(0);
-    const controlsOf = (held: number) => game.controls.filter((_, i) => Jobs.has(held, i));
-    // This player's own controls show at once, before the match has them.
-    const jobs: Job[] = players.map(player => {
-      const { x, y, left, right } = player.isOwner ? own : player;
-      return { seat: player.seat, me: player.isOwner, controls: controlsOf(player.job), x, y, left, right };
-    }).sort((a, b) => a.seat - b.seat);
-    const holders: Holder[] = players.map(player => ({ ...jobs.find(job => job.seat === player.seat)!, job: player.job }));
-
-    const held = me?.job ?? 0, controls = controlsOf(held), tilting = controls.some(control => control.way !== "press");
-    hands.use(tilting);
+    const over = Party.phase === Phase.Result, members = membersOf(players, hands.read(0));
+    const pushes = game.controls.map((_, control) => pushOn(control, members));
+    const held = me?.job ?? 0, controls = game.controls.filter((_, i) => Jobs.has(held, i));
+    const tilting = controls.some(control => control.way !== "press");
+    hands.use(tilting && !over);
     if (held && held !== job) {
       if (job) screen.changed(t.round.newJob(controls.map(control => control.name).join(t.and).toLowerCase()));
       if (import.meta.env.DEV) log?.role(en[game.key].name, en[game.key].controls.filter((_, i) => Jobs.has(held, i)).join(" and ").toLowerCase());
       job = held;
     }
-    const tilt = hands.tilt.state;
-    screen.jobs(jobs, roundHint(controls, meansOf(hands.device, tilt)));
-    screen.tilt(tilting && !over ? tiltProblem(tilt) : undefined, tilting && tilt === "ask", tilting && tilt === "on");
-    screen.progress(round.ticks / TICKS, game.progress(round));
-    screen.back(players.filter(player => player.leaving).length, Math.ceil(players.length / 2), me?.leaving ?? false);
+    const tilt = hands.tilt.state, moving = tilting && !over;
+    screen.teams(game, members, pushes, roundHint(controls, meansOf(hands.device, tilt)));
+    screen.tilt(moving ? tiltProblem(tilt) : undefined, moving && tilt === "ask", moving && tilt === "on");
+    const own = members.find(member => member.me);
+    screen.pad(moving && own && isProblem(tilt) ? { x: own.x, y: own.y, ways: controls.map(control => control.way) } : undefined);
+    screen.progress(round.level, round.ticks / TICKS, game.progress(round));
+    const needed = Math.ceil(players.length / 2);
+    screen.choices(
+      { asked: players.filter(player => player.leaving).length, needed, mine: me?.leaving ?? false },
+      over ? {
+        level: round.level, seconds: round.ticks / TICKS, note: game.summary(round.setbacks),
+        next: { asked: players.filter(player => player.ready).length, needed, mine: me?.ready ?? false },
+      } : undefined);
     if (over && hands.playing) hands.stop();
-    showResult(over ? {
-      game: game.name, seconds: round.ticks / TICKS,
-      note: game.summary(round.setbacks),
-    } : undefined);
-    screen.loading(!stage.round(game, round, holders, screen.insets()));
+    screen.loading(!stage.round(game, round, pushes, screen.insets()));
   }
 
-  /** A room starts a new match. Whoever voted or began to play while it opened doesn't have to vote again. */
-  function keepVote(me: Player | undefined, round: Round | undefined): void {
+  /** A room starts a new match. It goes on at the levels this player had, and with the game they voted for or played. */
+  function carryOver(me: Player | undefined, round: Round | undefined): void {
     if (!me) return; // between two matches
+    if (brings && Session.room) {
+      brings = false;
+      left.forEach((level, game) => { if (level > 1) me.bring(game, level); });
+    }
+    levels = [...Party.levels];
     if (!Session.room) wanted = Party.phase === Phase.Play ? round?.game : gameOf(me.vote)?.id;
     else if (wanted !== undefined) {
       if (Party.phase === Phase.Vote) me.choose(wanted);
@@ -292,9 +275,10 @@ async function main(): Promise<void> {
     const players = sim.entities(Player), me = players.find(player => player.isOwner), round = sim.entities(Round)[0];
     const game = round && gameOf(round.game);
     room?.count(Session.players.length);
-    keepVote(me, round);
+    carryOver(me, round);
     if (round && game && (Party.phase === Phase.Play || Party.phase === Phase.Result)) showRound(round, game, players, me);
-    else showCards(players);
+    // Between two levels there is no round for a moment, and the last one stays on the screen.
+    else if (!shown || Party.phase !== Phase.Play) showCards(players);
     if (import.meta.env.DEV) log?.frame();
   }
 
@@ -309,7 +293,7 @@ async function main(): Promise<void> {
   }
   manageSound();
   tick(); // the cards are there before the room is
-  room = manageRoom();
+  room = manageRoom({ leaving: () => { left = levels; }, opened: () => { brings = true; } });
   if (import.meta.env.DEV) Object.assign(window, { game: { sim, Session, Party, Player, Round, Jobs, hands, stage } }); // for tests/tabs.ts
 }
 

@@ -1,19 +1,22 @@
-// What the page needs to know about a game. Its rules are in src/sim/. To add one, write both and put it in index.ts.
+// What the page needs to know about a game. README.md says what to write for a new one.
 import type { PerspectiveCamera, Scene } from "three/webgpu";
 import type { Round } from "../sim/round.ts";
 import type { Insets } from "../view/toys.ts";
+import type { Words } from "../words/index.ts";
 
 /** What a control asks the player to do. "roll" is a tilt to the left and right as well. */
 export type Way = "sideways" | "forward" | "roll" | "press";
 export interface Control { readonly way: Way; readonly name: string }
 
-export interface Holder { readonly seat: number; readonly job: number; readonly x: number; readonly y: number; readonly left: boolean; readonly right: boolean }
+/** What a control gets from those who hold it, on average. A button counts from 0 to 1. */
+export interface Push { readonly x: number; readonly y: number; readonly pressed: number }
 
 /** What a view shows in a frame. */
 export interface Sight<R> {
   /** Missing on a card, where the view shows the game gently moving by itself. */
   readonly round: R | undefined;
-  readonly players: readonly Holder[];
+  /** For each control. Empty on a card. */
+  readonly pushes: readonly Push[];
   /** Seconds since the page opened, and since the last frame. */
   readonly now: number;
   readonly seconds: number;
@@ -26,11 +29,14 @@ export interface View<R> {
   fit(width: number, height: number, insets: Insets, card: boolean): void;
 }
 
+/** The parts of the words that are a game's. */
+export type GameKey = { [K in keyof Words]: Words[K] extends { goal: string } ? K : never }[keyof Words];
+
 export interface Game<R extends Round = Round> {
   /** Its number in the match. */
   readonly id: number;
   /** Where its words are. */
-  readonly key: "marble" | "engines" | "shadow";
+  readonly key: GameKey;
   readonly name: string;
   /** What to do, in a few words. */
   readonly goal: string;

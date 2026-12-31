@@ -1,21 +1,17 @@
-import { after, Events, Match, on, simulate, Vec2, Vec3, type f32, type i32 } from "@purrnet/cheetah";
+import { after, Events, Match, on, simulate, Vec2, Vec3, type i32 } from "@purrnet/cheetah";
 import { Party } from "./party.ts";
+import { HALF, HOLE_RADIUS, Maze, RADIUS } from "./maze.ts";
 import { Begin, Happened, News, Round } from "./round.ts";
 
 /** This game's number. */
 export const MARBLE = 0;
 
-/** The controls: who tilts left and right, who tilts forward and back, and who opens each gate. */
+/** The controls: one team tilts left and right, the other forward and back. */
 export const SIDEWAYS = 0;
 export const FORWARD = 1;
-export const FIRST_GATE = 2;
 
-/** The board goes from -HALF to HALF in x and z. */
-export const HALF = 6;
-export const RADIUS = 0.4;
-export const HOLE_RADIUS = 0.6;
 export const GOAL_RADIUS = 0.75;
-/** Units per second squared at full tilt, and how much of its speed the ball loses in a second. */
+/** Units per second squared at full tilt on a board with wide passages, and how much of its speed the ball loses in a second. */
 const PULL = 3.2;
 const DRAG = 0.65;
 const BOUNCE = 0.3;
@@ -24,40 +20,9 @@ const FOLLOW = 11;
 /** How long a fall takes before the ball is back. */
 export const FALL_TICKS = 50;
 
-export const GOAL_X = -4.9;
-export const GOAL_Z = -4.6;
-
 /** Shared Marble: the ball. Its y is below 0 while it falls. */
 export class Marble extends Round {
-  /** Boxes on the board: left, top, right, bottom. The edge of the board is no box. */
-  static walls: f32[] = [
-    -6, 2.8, 3, 3.2,
-    -3, -0.2, 6, 0.2,
-    -6, -3.2, 3, -2.8,
-  ];
-  /** The gates are boxes too, and shut until their holder opens them. */
-  static gates: f32[] = [
-    3, 2.8, 6, 3.2,
-    3, -3.2, 6, -2.8,
-  ];
-  /** The middles of the holes. */
-  static holes: f32[] = [
-    -2, 5.3,
-    1.2, 3.8,
-    1.8, 0.8,
-    -1.6, 2.2,
-    -1.2, -2.2,
-    2, -0.8,
-    1, -5.3,
-    -2, -3.8,
-  ];
-  /** Where the ball starts, and where it comes back once it was there. */
-  static checkpoints: f32[] = [
-    -5, 4.5,
-    -4.6, 0,
-    4.6, -1.5,
-  ];
-
+  maze = new Maze();
   velocity = Vec2.zero;
   /** How far the board leans to the right and forward, from -1 to 1. */
   lean = Vec2.zero;
@@ -69,7 +34,9 @@ export class Marble extends Round {
 
   @on(Begin) static begin(e: Begin) {
     if (e.game !== MARBLE) return;
-    Marble.spawn({ game: MARBLE, extra: 2, position: new Vec3(Marble.checkpoints[0]!, 0, Marble.checkpoints[1]!) });
+    const maze = new Maze();
+    maze.build(e.seed, e.level);
+    Marble.spawn({ game: MARBLE, level: e.level, seed: e.seed, maze, position: Marble.on(maze.checkpoint(0)) });
   }
 
   point(): Vec3 { return this.position; }
@@ -85,22 +52,16 @@ export class Marble extends Round {
         this.position = this.position.sub(new Vec3(0, 3 * dt, 0));
         return;
       }
-      this.position = new Vec3(Marble.checkpoints[this.progress * 2]!, 0, Marble.checkpoints[this.progress * 2 + 1]!);
+      this.position = Marble.on(this.maze.checkpoint(this.progress));
       this.velocity = Vec2.zero;
       this.snap();
       return;
     }
-    this.velocity = Marble.pulled(this.velocity, this.lean, dt);
+    this.velocity = Marble.pulled(this.velocity, this.lean.scale(0.5 + this.maze.size() / 8), dt);
     const from = new Vec2(this.position.x, this.position.z);
     let at = from.add(this.velocity.scale(dt));
-    for (let i: i32 = 0; i * 4 < Marble.walls.length; i++) {
-      const out = Marble.pushedOut(at, Marble.walls[i * 4]!, Marble.walls[i * 4 + 1]!, Marble.walls[i * 4 + 2]!, Marble.walls[i * 4 + 3]!);
-      this.velocity = Marble.bounced(this.velocity, out);
-      at = at.add(out);
-    }
-    for (let i: i32 = 0; i * 4 < Marble.gates.length; i++) {
-      if (this.open(i)) continue;
-      const out = Marble.pushedOut(at, Marble.gates[i * 4]!, Marble.gates[i * 4 + 1]!, Marble.gates[i * 4 + 2]!, Marble.gates[i * 4 + 3]!);
+    for (let i: i32 = 0; i * 4 < this.maze.walls.length; i++) {
+      const out = Marble.pushedOut(at, this.maze.walls[i * 4]!, this.maze.walls[i * 4 + 1]!, this.maze.walls[i * 4 + 2]!, this.maze.walls[i * 4 + 3]!);
       this.velocity = Marble.bounced(this.velocity, out);
       at = at.add(out);
     }
@@ -109,23 +70,21 @@ export class Marble extends Round {
     this.velocity = Marble.bounced(this.velocity, kept.sub(at));
     this.position = new Vec3(kept.x, 0, kept.y);
 
-    if (Marble.overHole(kept)) {
+    if (this.overHole(kept)) {
       this.falling = FALL_TICKS;
       this.setbacks++;
       Match.send(Happened, { what: News.Setback, game: MARBLE, value: this.setbacks });
     }
-    for (let i: i32 = this.progress + 1; i * 2 < Marble.checkpoints.length; i++) {
-      if (kept.distance(new Vec2(Marble.checkpoints[i * 2]!, Marble.checkpoints[i * 2 + 1]!)) > 1.3) continue;
+    for (let i: i32 = this.progress + 1; i * 2 < this.maze.checkpoints.length; i++) {
+      if (kept.distance(this.maze.checkpoint(i)) > 1.3) continue;
       this.progress = i;
       Match.send(Happened, { what: News.Progress, game: MARBLE, value: i });
     }
-    if (kept.distance(new Vec2(GOAL_X, GOAL_Z)) < GOAL_RADIUS) this.done = true;
+    if (kept.distance(new Vec2(this.maze.goalX, this.maze.goalZ)) < GOAL_RADIUS) this.done = true;
   }
 
-  /** A gate that nobody holds is open. */
-  open(gate: i32): boolean {
-    return !this.isHeld(FIRST_GATE + gate) || this.pressed(FIRST_GATE + gate) > 0;
-  }
+  /** A place on the board, which has x and z. */
+  static on(at: Vec2): Vec3 { return new Vec3(at.x, 0, at.y); }
 
   /** The speed after `dt` seconds on a board that leans this far. Forward is away from the viewer, toward -z. */
   static pulled(velocity: Vec2, lean: Vec2, dt: number): Vec2 {
@@ -138,9 +97,7 @@ export class Marble extends Round {
     const off = at.sub(near), far = off.length();
     if (far >= RADIUS) return Vec2.zero;
     if (far > 0) return off.scale((RADIUS - far) / far);
-    // A gate closed on it: out by the shorter way.
-    const up = at.y - top, down = bottom - at.y;
-    return up < down ? new Vec2(0, -up - RADIUS) : new Vec2(0, down + RADIUS);
+    return new Vec2(0, top - RADIUS - at.y);
   }
 
   /** The speed after being pushed out of something. */
@@ -150,9 +107,9 @@ export class Marble extends Round {
     return into < 0 ? velocity.sub(away.scale(into * (1 + BOUNCE))) : velocity;
   }
 
-  static overHole(at: Vec2): boolean {
-    for (let i: i32 = 0; i * 2 < Marble.holes.length; i++) {
-      if (at.distance(new Vec2(Marble.holes[i * 2]!, Marble.holes[i * 2 + 1]!)) < HOLE_RADIUS * 0.85) return true;
+  overHole(at: Vec2): boolean {
+    for (let i: i32 = 0; i * 2 < this.maze.holes.length; i++) {
+      if (at.distance(new Vec2(this.maze.holes[i * 2]!, this.maze.holes[i * 2 + 1]!)) < HOLE_RADIUS * 0.85) return true;
     }
     return false;
   }
