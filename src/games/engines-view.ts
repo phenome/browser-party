@@ -109,7 +109,8 @@ export class EnginesView implements View<Ship> {
     this.#lookX = this.#lookY = 2;
 
     const ground = new Toy(), long = course.lastX + 30, middle = course.lastX / 2;
-    ground.block(long, 4, 9, PAINT.navy, [middle, -2, 0], 0.5);
+    // Its top is inside the lighter one. With both tops at the same height, they flicker through each other.
+    ground.block(long, 4, 9, PAINT.navy, [middle, -2.15, 0], 0.5);
     ground.block(long, 0.3, 9.3, "#1a459a", [middle, -0.15, 0], 0.15);
     padsOf(course).forEach(({ x, y }, i, all) => {
       const last = i === all.length - 1, wide = REACH + 0.3;
