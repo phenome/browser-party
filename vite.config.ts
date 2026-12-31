@@ -8,7 +8,7 @@ export default defineConfig({
   // Everyone moves the same ball, ship or sculpture, which nobody owns. "rollback" shows a player's own push at once and
   // guesses that the others go on as they were. "owned" and "delay" would show it only after the way to the relay and back.
   plugins: [
-    purr({ tickRate: 60, maxPlayers: MAX_PLAYERS, prediction: "rollback", title: "browser-link" }),
+    purr({ tickRate: 60, maxPlayers: MAX_PLAYERS, prediction: "rollback", title: "browser-party" }),
     sessionLogPlugin(process.env.LOGS ?? "logs"),
   ],
 });

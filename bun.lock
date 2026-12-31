@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "browser-link",
+      "name": "browser-party",
       "dependencies": {
         "@purrnet/cheetah": "0.58.0",
         "three": "0.188.0",
