@@ -1,12 +1,12 @@
 import picture from "../art/feet.webp";
-import { FEET_GAME, Robot } from "../sim/feet.ts";
+import { FEET, Robot } from "../sim/feet.ts";
 import { t } from "../words/index.ts";
 import type { Game } from "./game.ts";
 
 const words = t.feet;
 
 export const feet: Game<Robot> = {
-  id: FEET_GAME,
+  id: FEET,
   key: "feet",
   name: words.name,
   goal: words.goal,

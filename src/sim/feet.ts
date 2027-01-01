@@ -4,7 +4,7 @@ import { MAT, NOWHERE, STRIDE, Trail } from "./path.ts";
 import { Begin, Happened, News, Round } from "./round.ts";
 
 /** This game's number. */
-export const FEET_GAME = 3;
+export const FEET = 3;
 
 /** The controls, which are also the numbers of the legs. */
 export const LEFT = 0;
@@ -27,6 +27,13 @@ const EASE = 7;
 /** A foot goes up when its team presses this much more than since it came down, and down when they press less than this part of their most. */
 const MORE = 0.15;
 const LESS = 0.6;
+/** It takes more of a team than this to lift a foot, which half of them are and one of three isn't. While the other foot is up, it takes more than MOST to press anew. */
+const HALF = 0.45;
+const MOST = 0.6;
+/** How far past the other foot it gets at least when only some of a team let go. */
+const STEP = 0.6;
+/** A team lets go together when the last one does within this many ticks of the others. */
+const TOGETHER = 3;
 /** How quickly the robot takes a team that held on through a fall for one that presses again, per second. */
 const FORGET = 0.25;
 /** How much of its speed a foot loses on ice in a second. */
@@ -43,11 +50,6 @@ const FOLLOW = 7;
 /** How far the two feet are from a flag when the robot stands there. */
 const APART = 0.2;
 
-/** How it fell. */
-export const TUMBLED = 1;
-export const TRIPPED = 2;
-export const DROPPED = 3;
-
 /** Two Left Feet: the robot. Its position is the middle of its body, which follows the feet. */
 export class Robot extends Round {
   path = new Trail();
@@ -61,24 +63,26 @@ export class Robot extends Round {
   push: f32[] = [];
   most: f32[] = [];
   least: f32[] = [];
+  /** Ticks for which only some of it have been pressing, since most of them last did. */
+  split: i32[] = [];
 
   /** From 0 to 1, how near it is to falling over because both feet are in the air. */
   wobble = 0;
-  /** Ticks until it is back after a fall, and how it fell. */
+  /** Ticks until it is back after a fall, and whether it fell down a gap. */
   fallen: i32 = 0;
-  how: i32 = 0;
+  dropped = false;
 
   @on(Events.Started) static offer() {
-    Party.games.push(FEET_GAME);
+    Party.games.push(FEET);
   }
 
   @on(Begin) static begin(e: Begin) {
-    if (e.game !== FEET_GAME) return;
+    if (e.game !== FEET) return;
     const path = new Trail();
     path.build(e.seed, e.level);
     Robot.spawn({
-      game: FEET_GAME, level: e.level, seed: e.seed, path, position: new Vec3(0, HIPS, 0),
-      footX: [-APART, APART], footY: [0, 0], speed: [0, 0], doing: [DOWN, DOWN], push: [0, 0], most: [0, 0], least: [0, 0],
+      game: FEET, level: e.level, seed: e.seed, path, position: new Vec3(0, HIPS, 0),
+      footX: [-APART, APART], footY: [0, 0], speed: [0, 0], doing: [DOWN, DOWN], push: [0, 0], most: [0, 0], least: [0, 0], split: [0, 0],
     });
   }
 
@@ -101,7 +105,7 @@ export class Robot extends Round {
     if (this.doing[LEFT] !== DOWN && this.doing[RIGHT] !== DOWN) this.wobble += dt / GRACE;
     else this.wobble = Math.max(0, this.wobble - dt / GRACE * 2);
     if (this.wobble >= 1) {
-      this.fall(TUMBLED);
+      this.fall(false);
       return;
     }
     this.follow(dt);
@@ -111,7 +115,7 @@ export class Robot extends Round {
     for (let i: i32 = this.progress + 1; i + 1 < this.path.flags.length; i++) {
       if (behind < this.path.flags[i]! - MAT) continue;
       this.progress = i;
-      Match.send(Happened, { what: News.Progress, game: FEET_GAME, value: i });
+      Match.send(Happened, { what: News.Progress, game: FEET, value: i });
     }
     if (behind > this.path.flags[this.path.flags.length - 1]! - MAT) this.done = true;
   }
@@ -125,8 +129,10 @@ export class Robot extends Round {
     if (this.doing[leg] === DOWN) {
       this.least[leg] = Math.min(this.least[leg]!, push);
       if (this.least[leg]! > LESS && this.doing[other] === DOWN) this.least[leg] = this.least[leg]! - FORGET * dt;
-      if (push > this.least[leg]! + MORE) {
+      const least = this.least[leg]!;
+      if (push > (this.doing[other] === LIFTED ? least + MOST : Math.max(least + MORE, HALF))) {
         this.doing[leg] = LIFTED;
+        this.split[leg] = 0;
         this.most[leg] = push;
         speed = 0;
       } else if (speed > 0) {
@@ -135,7 +141,7 @@ export class Robot extends Round {
         speed = x < to ? 0 : Math.max(0, speed - (speed * GRIP + 0.2) * dt);
         if (this.path.blockAt(x) < 0) {
           if (speed > TEETER) {
-            this.fall(DROPPED);
+            this.fall(true);
             return;
           }
           x = this.footX[leg]!;
@@ -145,7 +151,23 @@ export class Robot extends Round {
     }
     if (this.doing[leg] === LIFTED) {
       this.most[leg] = Math.max(this.most[leg]!, push);
-      if (push < this.most[leg]! * LESS) {
+      if (push > MOST) this.split[leg] = 0;
+      else if (push > 0) this.split[leg] = this.split[leg]! + 1;
+      // Whether the team doesn't agree: some still press but too few, or did a moment ago, or never enough of them did.
+      const split = push < MOST && (push > 0 || this.most[leg]! < MOST || this.split[leg]! > TOGETHER);
+      const far = this.footX[other]! + STRIDE;
+      const place = this.path.landing(x);
+      // Only a team that lets go together comes down in a gap. For one that doesn't agree, the foot finds the next place by itself.
+      const end = split && place === NOWHERE ? this.path.near(x, far) : this.path.stretch(this.footX[other]!, far);
+      let down = push < this.most[leg]! * LESS;
+      if (split) {
+        // With some still pressing it makes a whole step first, or those who tap would keep it on the spot.
+        if (push > 0 && x < Math.min(this.footX[other]! + STEP, end - 0.1)) down = false;
+        // Half of a team gives way to the other leg, whose team agrees.
+        if (this.most[leg]! < MOST && this.doing[other] === LIFTED && this.push[other]! > MOST) down = true;
+        if (place === NOWHERE) down = false;
+      }
+      if (down) {
         this.doing[leg] = COMING_DOWN;
         this.least[leg] = push;
       } else {
@@ -154,8 +176,7 @@ export class Robot extends Round {
         const ground = Math.max(this.path.topAt(this.footX[other]!), this.path.topAt(x));
         const high = ground + HIGH * power;
         y = y < high ? Math.min(high, y + LIFT * power * dt) : Math.max(high, y - LIFT * dt);
-        const end = this.path.stretch(this.footX[other]!, this.footX[other]! + STRIDE);
-        const wish = Math.max(0, Math.min(SWING * power, (end - x) * EASE));
+        const wish = Math.max(split ? -SWING * power : 0, Math.min(SWING * power, (end - x) * EASE));
         speed += (wish - speed) * Math.min(1, GATHER * dt);
         const to = x + speed * dt;
         x = this.path.reach(x, y, to);
@@ -179,7 +200,7 @@ export class Robot extends Round {
           if (this.path.ice[this.path.blockAt(x)] !== 1) speed = 0;
         }
       } else if (y <= Math.max(under, -0.1)) {
-        this.fall(under > NOWHERE && this.path.blockAt(x) >= 0 ? TRIPPED : DROPPED);
+        this.fall(under === NOWHERE || this.path.blockAt(x) < 0);
         return;
       }
     }
@@ -202,11 +223,11 @@ export class Robot extends Round {
     this.position = this.position.add(to.sub(this.position).scale(Math.min(1, FOLLOW * dt)));
   }
 
-  fall(how: i32): void {
+  fall(dropped: boolean): void {
     this.fallen = FALL_TICKS;
-    this.how = how;
+    this.dropped = dropped;
     this.setbacks++;
-    Match.send(Happened, { what: News.Setback, game: FEET_GAME, value: this.setbacks });
+    Match.send(Happened, { what: News.Setback, game: FEET, value: this.setbacks });
   }
 
   /** Back on its feet at the last flag. A leg that is still held waits a moment, or it would fall again at once. */

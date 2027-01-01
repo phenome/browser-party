@@ -5,7 +5,7 @@ import {
 } from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TEAM_COLORS } from "../seats.ts";
-import { COMING_DOWN, DOWN, DROPPED, FALL_TICKS, GRIP, HIPS, LIFTED, type Robot } from "../sim/feet.ts";
+import { COMING_DOWN, DOWN, FALL_TICKS, GRIP, HIPS, LIFTED, type Robot } from "../sim/feet.ts";
 import { HEEL, HURDLE, NOWHERE, TOE, Trail } from "../sim/path.ts";
 import { aim, beacon, blockShape, clearAway, Confetti, glossy, litScene, NO_INSETS, paint, PAINT, Toy, upTo1, WOODEN, type Insets } from "../view/toys.ts";
 import { Change } from "./change.ts";
@@ -235,7 +235,7 @@ export class FeetView implements View<Robot> {
       : [{ x: stand - 0.1 + swing * 1.2, y: 0.25 + Math.sin(swing * Math.PI * 0.8) * 0.6, doing: LIFTED }, { x: stand, y: 0, doing: DOWN }];
     const at = round ? { x: round.position.x, y: round.position.y } : { x: stand + 0.1, y: HIPS };
     const fell = round && round.fallen > 0 ? (FALL_TICKS - round.fallen) / 60 : -1, down = fell >= 0;
-    const pit = down && round!.how === DROPPED, done = round?.done ?? false;
+    const pit = down && round!.dropped, done = round?.done ?? false;
     const wobble = round && !down ? round.wobble : 0;
 
     // A fall that was guessed wrong is taken back long before its end.
@@ -306,26 +306,26 @@ export class FeetView implements View<Robot> {
     const spread = this.#looks.rotation.y;
     this.#legs.forEach((leg, i) => {
       const foot = feet[i]!, side = i ? 1 : -1, by = pushes[i], push = by ? done ? 0 : by.pressed : foot.doing === LIFTED ? 0.6 : 0;
-      paint(leg.paint, by && push > 0 ? TEAM_COLORS[i]! : i ? PAINT.cyan : PAINT.pink, 0.1 + push * 0.3);
+      paint(leg.paint, by ? TEAM_COLORS[i]! : i ? PAINT.cyan : PAINT.pink, 0.1 + push * 0.3);
       const lifted = foot.doing === DOWN ? 0 : 1;
-      let bx = foot.x, by2 = foot.y - sunk + drop + (done ? cheer * 0.8 : 0), tip = lifted * Math.min(0.5, (foot.y - Math.max(0, trail.topAt(foot.x))) * 0.5);
+      let bootX = foot.x, bootY = foot.y - sunk + drop + (done ? cheer * 0.8 : 0), tip = lifted * Math.min(0.5, (foot.y - Math.max(0, trail.topAt(foot.x))) * 0.5);
       if (pit) {
-        bx = mix(bx, x + side * 0.28, off);
-        by2 = mix(by2, y - HIPS + 0.3 + Math.sin(now * 22 + i * 3) * 0.2, off);
+        bootX = mix(bootX, x + side * 0.28, off);
+        bootY = mix(bootY, y - HIPS + 0.3 + Math.sin(now * 22 + i * 3) * 0.2, off);
         tip = Math.sin(now * 22 + i * 3) * 0.5 * off;
       }
       // Lying down, its boots are up behind it and kick.
       if (dive) {
-        bx = mix(bx, x - 1 + side * 0.12, dive);
-        by2 = mix(by2, floor + 0.75 + Math.sin(now * 20 + i * 3) * 0.16 * upTo1(1.3 - fell), dive);
+        bootX = mix(bootX, x - 1 + side * 0.12, dive);
+        bootY = mix(bootY, floor + 0.75 + Math.sin(now * 20 + i * 3) * 0.16 * upTo1(1.3 - fell), dive);
         tip = mix(tip, -Math.PI * 0.75, dive);
       }
-      leg.boot.position.set(bx, by2, front + side * SIDE);
+      leg.boot.position.set(bootX, bootY, front + side * SIDE);
       leg.boot.rotation.z = tip;
       leg.boot.scale.setScalar(1.06 + push * 0.1);
       const cos = Math.cos(turn), sin = Math.sin(turn), hipX = Math.sin(spread) * 0.02, hipY = -HIP;
       const hip = HIP_AT.set(x + hipX * cos - hipY * sin, this.#body.position.y + hipX * sin + hipY * cos, front + side * 0.2);
-      const ankle = ANKLE_AT.set(bx - 0.08 * Math.cos(tip) - ANKLE * Math.sin(tip), by2 + ANKLE * Math.cos(tip) - 0.08 * Math.sin(tip), front + side * SIDE);
+      const ankle = ANKLE_AT.set(bootX - 0.08 * Math.cos(tip) - ANKLE * Math.sin(tip), bootY + ANKLE * Math.cos(tip) - 0.08 * Math.sin(tip), front + side * SIDE);
       this.#bend(leg, hip, ankle, cos, sin);
       this.#mark(leg, round, foot, i);
     });

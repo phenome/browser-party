@@ -1,11 +1,10 @@
 // Two Left Feet: what makes the robot fall, what doesn't, and that it always gets on.
 import { describe, expect, test } from "bun:test";
 import { Play, News } from "./match.ts"; // first, so that the match's files get its stand-ins
-import { DOWN, FALL_TICKS, GRACE, LEFT, LIFTED, RIGHT, type Robot } from "../../src/sim/feet.ts";
+import { DOWN, FALL_TICKS, FEET, GRACE, LEFT, LIFTED, RIGHT, type Robot } from "../../src/sim/feet.ts";
 import { HEEL, HURDLE, NOWHERE, STRIDE, TOE, Trail } from "../../src/sim/path.ts";
 import { feetPilot, sightOf, type Sight } from "../pilots.ts";
 
-const FEET = 3;
 const robotOf = (play: Play) => play.round as Robot;
 function begin(players: number, level = 1): { play: Play; robot: Robot } {
   const play = new Play(players).start(FEET, level);
@@ -104,7 +103,7 @@ describe("a fall", () => {
     for (const place of [middle, gapsOf(trail)[0]!.middle]) {
       const { play, robot } = begin(2, 6);
       Object.assign(robot, { path: trail });
-      Object.assign(robot, { footX: [place, place - 0.9], footY: [0.9, 0], doing: [LIFTED, DOWN], most: [1, 0], least: [0, 0] });
+      Object.assign(robot, { footX: [place, place - 0.9], footY: [0.9, 0], doing: [LIFTED, DOWN], most: [1, 0], least: [0, 0], split: [0, 0] });
       play.step(20);
       expect(robot.setbacks).toBe(1);
     }
@@ -138,6 +137,73 @@ describe("a team that doesn't agree", () => {
       expect(robot.setbacks).toBeLessThan(4);
     });
   }
+});
+
+describe("a team with one who presses out of step", () => {
+  /** Everybody else sees it a bit later than 0.1 seconds, each in their own way, and starts a step only with both feet down. */
+  function among(players: number, level: number, lasts: () => number): { seconds: number; falls: number } {
+    const { play, robot } = begin(players, level), seen: Sight<Robot>[] = [];
+    const others = play.players.slice(0, -1).map(({ seat }, i) => ({ seat, late: 6 + i % 4 * 2, pilot: feetPilot(0.15) }));
+    const odd = play.players.at(-1)!.seat;
+    let presses = false, left = 0;
+    while (!robot.done && robot.ticks < 240 * 60) {
+      seen.push(sightOf(robot) as unknown as Sight<Robot>);
+      for (const { seat, late, pilot } of others) play.hold(seat, { left: pilot(seen[Math.max(0, seen.length - 1 - late)]!, seat % 2) > 0 });
+      if (--left <= 0) [presses, left] = [!presses, lasts()];
+      play.hold(odd, { left: presses });
+      play.step();
+    }
+    return { seconds: robot.ticks / 60, falls: robot.setbacks };
+  }
+  const middle = (all: number[]) => all.sort((a, b) => a - b)[all.length >> 1]!;
+  // Nobody is as exact as a clock. One who was could make the same wrong step for ever.
+  const rhythms = [["at random", () => 18 + Math.random() * 72], ["a second on and a second off", () => 57 + Math.random() * 6], ["in quick taps", () => 18 + Math.random() * 4]] as const;
+  // About twice what it takes a team that agrees.
+  for (const players of [4, 8]) for (const [what, lasts] of rhythms) for (const [level, seconds, falls] of [[1, 50, 2], [5, 95, 2], [10, 150, 4]] as const) {
+    test(`${what}, ${players} players, level ${level}: gets to the finish with few falls`, () => {
+      const rounds = Array.from({ length: 5 }, () => among(players, level, lasts));
+      if (process.env.SHOW) console.log(what, players, "players, level", level, "seconds", rounds.map(one => Math.round(one.seconds)).join(" "), "falls", rounds.map(one => one.falls).join(" "));
+      for (const one of rounds) expect(one.seconds).toBeLessThan(seconds * 1.4);
+      expect(middle(rounds.map(one => one.seconds))).toBeLessThan(seconds);
+      expect(middle(rounds.map(one => one.falls))).toBeLessThanOrEqual(falls);
+    });
+  }
+  test("doesn't lift a foot alone among four, and two of four do, but not while the other foot is up", () => {
+    const { play, robot } = begin(8);
+    play.hold(0, { left: true });
+    play.step(60);
+    expect(robot.doing[LEFT]).toBe(DOWN);
+    team(play, RIGHT, true);
+    play.step(10);
+    play.hold(2, { left: true });
+    play.step(20);
+    expect([robot.doing[LEFT], robot.doing[RIGHT]]).toEqual([DOWN, LIFTED]);
+    team(play, RIGHT, false);
+    play.step(20);
+    expect(robot.doing[LEFT]).toBe(LIFTED);
+  });
+  test("comes down in a gap only when all of them let go", () => {
+    for (const [letting, falls] of [[4, 1], [3, 0]] as const) {
+      const { play, robot } = begin(8, 6), trail = new Trail();
+      trail.build(5, 6);
+      const gap = gapsOf(trail)[0]!.middle;
+      team(play, LEFT, true);
+      play.step();
+      Object.assign(robot, { path: trail, footX: [gap, gap - 0.9], footY: [0.9, 0], doing: [LIFTED, DOWN], most: [1, 0], least: [0, 0], split: [0, 0] });
+      for (let i = 0; i < letting; i++) play.hold(i * 2, {});
+      play.step(40);
+      expect(robot.setbacks).toBe(falls);
+      // And it is never left hanging.
+      expect(robot.fallen > 0 || robot.doing[LEFT] === DOWN).toBe(true);
+    }
+  });
+  test("still falls when two whole teams lift a leg each", () => {
+    const { play, robot } = begin(8);
+    team(play, LEFT, true);
+    team(play, RIGHT, true);
+    play.step(60);
+    expect(robot.setbacks).toBe(1);
+  });
 });
 
 /** The gaps in the ground, by their middle and width. */

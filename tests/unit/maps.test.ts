@@ -50,12 +50,16 @@ describe("each level of Two Left Feet", () => {
   const wide = (trail: Trail) => trail.ice.slice(1).map((_, i) => trail.blocks[i * 3 + 3]! - trail.blocks[i * 3 + 1]!).filter(gap => gap > 0.01);
   const stairs = (trail: Trail) => trail.ice.filter((_, i) => trail.blocks[i * 3 + 2]! > 0).length;
   const counts = (measure: (trail: Trail) => number) => perLevel(Trail, measure);
-  // Each new kind of thing makes the levels around it a bit shorter or longer.
+  // A new kind of thing can make it a bit less far from one flag to the next.
   const grows = (numbers: readonly number[]) => {
     numbers.slice(1).forEach((now, i) => expect(now).toBeGreaterThan(numbers[i]! * 0.9));
     expect(numbers.at(-1)!).toBeGreaterThan(numbers[0]! * 2);
   };
-  test("has a longer way", () => grows(counts(trail => trail.flags.at(-1)!)));
+  test("has a longer way", () => {
+    const long = counts(trail => trail.flags.at(-1)!);
+    long.slice(1).forEach((now, i) => expect(now).toBeGreaterThan(long[i]!));
+    expect(long.at(-1)!).toBeGreaterThan(long[0]! * 2);
+  });
   test("has higher hurdles", () => rises(counts(trail => Math.max(0, ...trail.hurdles.filter((_, i) => i % 2)))));
   test("has wider gaps and fewer flags on the way", () => {
     rises(counts(trail => Math.max(0, ...wide(trail))));
