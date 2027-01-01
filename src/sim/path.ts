@@ -13,7 +13,7 @@ export const MAT = 1.2;
 /** There is no place for a boot, or no ground. */
 export const NOWHERE = -99;
 
-/** The way to the finish in one round of Two Left Feet, from left to right. */
+/** The way to the finish in one round of Two Left Feet, from left to right. Cheetah keeps the name Path for itself. */
 export class Trail {
   dice = new Dice();
   /** The ground, in order: left, right and top of each block. There can be a gap between two of them. `ice` has a 1 for each slippery one. */
@@ -39,10 +39,10 @@ export class Trail {
     this.help = 0.32 - hard * 0.012;
     // For each level, how many there are of each thing on the way, and how many of them come between two flags.
     const plain: i32 = [4, 2, 1, 1, 0, 0, 0, 0, 0, 0][hard]!;
-    let hurdles: i32 = [0, 2, 4, 2, 3, 2, 2, 2, 3, 3][hard]!;
-    let stairs: i32 = [0, 0, 0, 2, 3, 2, 2, 2, 2, 2][hard]!;
+    let hurdles: i32 = [0, 2, 4, 2, 4, 3, 2, 2, 2, 3][hard]!;
+    let stairs: i32 = [0, 0, 0, 2, 2, 2, 3, 3, 3, 3][hard]!;
     let stones: i32 = [0, 0, 0, 0, 0, 2, 3, 3, 3, 3][hard]!;
-    let floes: i32 = [0, 0, 0, 0, 0, 0, 0, 1, 2, 2][hard]!;
+    let floes: i32 = [0, 0, 0, 0, 0, 0, 0, 1, 2, 3][hard]!;
     const apart: i32 = [1, 1, 1, 1, 1, 1, 2, 2, 3, 3][hard]!;
     const pieces: i32 = plain + hurdles + stairs + stones + floes;
     this.x = -7;
@@ -198,6 +198,13 @@ export class Trail {
       return NOWHERE;
     }
     return to;
+  }
+
+  /** The next place for a boot that could go as far as `most`, or the last one behind it. */
+  near(x: number, most: number): number {
+    for (let to = x; to <= most; to += 0.05) if (this.landing(to) > NOWHERE) return to;
+    for (let to = x; to > x - 2; to -= 0.05) if (this.landing(to) > NOWHERE) return to;
+    return x;
   }
 
   /**

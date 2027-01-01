@@ -144,6 +144,8 @@ export function shadowPilot(): Pilot<Sculpture> {
 /** Two Left Feet: the foot behind goes past the other one, and comes down where there is room for it. */
 export function feetPilot(ahead = 0): Pilot<Robot> {
   let path: Trail | undefined;
+  // Everyone judges a step a bit differently, so that a team doesn't press and let go as one.
+  const taste = (Math.random() - 0.5) * 0.16;
   return (see, leg) => {
     if (!path) {
       path = new Trail();
@@ -161,7 +163,7 @@ export function feetPilot(ahead = 0): Pilot<Robot> {
       if (good > most) [best, most] = [at, good];
     }
     const slides = path.ice[path.blockAt(best)] ? 0.2 : 0;
-    return x + see.speed[leg]! * (ahead + slides) < best - 0.04 ? 1 : 0;
+    return x + see.speed[leg]! * (ahead + slides) < best - 0.04 + taste ? 1 : 0;
   };
 }
 
