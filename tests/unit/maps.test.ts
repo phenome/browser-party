@@ -1,6 +1,7 @@
 // What makes a level harder than the one before it.
 import { describe, expect, test } from "bun:test";
 import "./match.ts"; // first, so that the match's files get its stand-ins
+import { Blocks } from "../../src/sim/blocks.ts";
 import { Course } from "../../src/sim/course.ts";
 import { Maze } from "../../src/sim/maze.ts";
 import { gaps } from "../pilots.ts";
@@ -40,4 +41,18 @@ describe("each level of Shared Marble", () => {
   test("has at least as many holes", () => rises(perLevel(Maze, maze => maze.holes.length / 2)));
   test("has passages at least as narrow", () => rises(perLevel(Maze, maze => -maze.size()).map(size => size + 10)));
   test("has no more checkpoints", () => rises(perLevel(Maze, maze => -maze.checkpoints.length).map(count => count + 12)));
+});
+
+describe("each level of Wobbly Tower", () => {
+  /** The least that any block stands on or carries. */
+  const narrowest = (blocks: Blocks) => Math.min(...blocks.heights.flatMap((_, i) => [blocks.parts[i * 4 + 1]! - blocks.parts[i * 4]!, blocks.parts[i * 4 + 3]! - blocks.parts[i * 4 + 2]!]));
+  test("has a line at least as high", () => rises(perLevel(Blocks, blocks => blocks.tops.at(-1)!)));
+  test("has narrower blocks", () => rises(perLevel(Blocks, blocks => -narrowest(blocks)).map(wide => wide + 4)));
+  test("has a longer rope", () => rises(perLevel(Blocks, blocks => blocks.rope)));
+  test("has at least as many blocks between two clamps", () => rises(perLevel(Blocks, blocks => blocks.section)));
+  test("has more wind, and none at first", () => {
+    const wind = perLevel(Blocks, blocks => blocks.wind);
+    expect(wind.slice(0, 5)).toEqual([0, 0, 0, 0, 0]);
+    rises(wind.slice(5));
+  });
 });

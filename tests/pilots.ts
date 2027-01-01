@@ -2,12 +2,14 @@
 // voice chat do. The unit tests try the levels with them, and tests/tabs.ts plays with them in browsers.
 
 import type { GameKey } from "../src/games/game.ts";
+import { Blocks } from "../src/sim/blocks.ts";
 import { Course } from "../src/sim/course.ts";
 import type { Ship } from "../src/sim/engines.ts";
 import type { Marble } from "../src/sim/marble.ts";
 import { Maze } from "../src/sim/maze.ts";
 import type { Round } from "../src/sim/round.ts";
 import type { Sculpture } from "../src/sim/shadow.ts";
+import type { Tower } from "../src/sim/tower.ts";
 
 type Value = number | boolean | readonly number[];
 /** What can be seen of a field: a number, a yes or no, a list of numbers, or the parts of a vector. Nothing of a map, which the seed gives. */
@@ -135,5 +137,40 @@ export function shadowPilot(): Pilot<Sculpture> {
   };
 }
 
+/** Where the next block is best set down: where the tower leans least, and of such places nearest to the middle of its top. */
+export function bestPlace(blocks: Blocks, xs: readonly number[], fast: number): number {
+  const middle = blocks.middle([...xs]);
+  let best = middle, least = Infinity;
+  for (let off = -1; off <= 1; off += 0.05) {
+    const at = [...xs, middle + off], lean = Math.abs(blocks.worst(at, fast)) + Math.abs(off) * 0.05;
+    if (lean < least) [best, least] = [middle + off, lean];
+  }
+  return best;
+}
+
+/** Wobbly Tower: over the best place, and down while the block hangs there quietly. */
+export function towerPilot(ahead = 0): Pilot<Tower> {
+  let blocks: Blocks | undefined;
+  return (see, control) => {
+    if (!blocks) {
+      blocks = new Blocks();
+      blocks.build(see.seed, see.level);
+    }
+    if (see.xs.length === blocks.count || see.tipping > 0) return 0;
+    const top = blocks.topOf(see.xs.length), high = top - blocks.topOf(see.fast);
+    const goal = bestPlace(blocks, see.xs, see.fast) + Blocks.bent(see.bend, high);
+    const x = see.crane + see.rope * Math.sin(see.angle), moves = see.speed + see.rope * see.spin;
+    if (control === 0) {
+      // Where the block comes to rest in this wind, so that its swinging isn't chased.
+      const rest = see.crane + see.speed * (0.33 + ahead) + see.rope * Blocks.blows(blocks.wind, see.seed, see.ticks) * 0.1;
+      const off = goal - rest;
+      return Math.abs(off) < 0.05 ? 0 : clamp(off * 0.9 + (see.spin * see.rope) * 0.12);
+    }
+    const off = Math.abs(x + moves * (ahead + 0.1) - goal), gap = see.position.y - top;
+    if (see.touching) return off < 0.45 ? 1 : 0;
+    return off < (gap > 0.5 ? 0.6 : 0.28) ? 1 : gap < 0.25 ? 0 : 0.28;
+  };
+}
+
 /** A new pilot for each round. `ahead` is how many seconds late its player sees and acts. */
-export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot };
+export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot, tower: towerPilot };

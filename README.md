@@ -26,12 +26,14 @@ The players are two teams, and each holds a control or two of its own. What a te
 | Shared Marble | One tilts the board left and right, the other forward and back, to roll the ball to the flag | Tilt, or drag | Arrow keys or W A S D |
 | One Engine Each | Each has an engine of the ship, to land it on the pad with the lights | Hold the screen | Hold Space or the mouse button |
 | Shadow Match | One turns the blocks left and right, the other up and down, until the shadow fills the outline. From level 5 on, the second team rolls them too. Someone alone never has to | Tilt, or drag | Arrow keys or W A S D |
+| Wobbly Tower | One drives the crane, the other lowers the block on its rope, to stack a tower up to the line | Tilt, or drag; hold the screen | Arrow keys or A D; Space or the mouse button |
 
 After a level, half the players choose **Next level** (or press Enter) or **Back to games**. The room remembers how far each game got, and takes over the levels of whoever opened it. Levels get harder up to the tenth, and go on for ever after it, each with a new map:
 
 - **Shared Marble:** a new maze each time, with narrower passages, more holes and fewer checkpoints.
 - **One Engine Each:** a new course each time, longer, with taller towers, narrower gaps and rocks that move.
 - **Shadow Match:** three of 20 shapes, none of them again until all were there, that start further off and have to match better.
+- **Wobbly Tower:** new blocks each time, more of them, narrower and in odd shapes, on a longer rope that swings more, then in the wind, and with more of the tower loose before a clamp holds it.
 
 A link keeps working. If its room has ended, the first to follow it opens a new one with the same code, and the others find them there. A page that loses its connection goes back to its room by itself, and a phone does so when the player comes back from another app.
 

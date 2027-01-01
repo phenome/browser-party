@@ -67,9 +67,9 @@ export const en = {
   hints: {
     card: { press: "Hold the screen", pressKeys: "Space bar or mouse button", tilt: "Tilt your phone", touch: "Drag on the screen", keys: "Arrow keys",
       either: "Tilt or hold the screen", eitherTouch: "Drag or hold the screen", eitherKeys: "Arrow keys or Space" },
-    tilt: { sideways: "Tilt left and right", forward: "Tilt forward and back", roll: "Tilt left and right", press: "Hold the screen anywhere", any: "Tilt any way", both: "Hold the left and right half", mixed: "Tilt to move, hold the screen to press" },
+    tilt: { sideways: "Tilt left and right", forward: "Tilt forward and back", roll: "Tilt left and right", press: "Hold the screen anywhere", any: "Tilt any way", both: "Hold the left and right half", mixed: "Tilt + hold the screen" },
     touch: { sideways: "Drag left and right", forward: "Drag up and down", roll: "Drag left and right", press: "Hold the screen anywhere", any: "Drag any way", both: "Hold the left and right half", mixed: "Drag on the left, hold on the right" },
-    keys: { sideways: "← → or A D", forward: "↑ ↓ or W S", roll: "← → or A D", press: "Hold Space or the mouse button", any: "Arrow keys or W A S D", both: "← and → or A and D", mixed: "Arrow keys to move, Space to press" },
+    keys: { sideways: "← → or A D", forward: "↑ ↓ or W S", roll: "← → or A D", press: "Hold Space or the mouse button", any: "Arrow keys or W A S D", both: "← and → or A and D", mixed: "Arrow keys + Space" },
   },
   tiltTrouble: {
     ask: "This phone asks before it lets the game feel you tilt it.",
@@ -114,6 +114,16 @@ export const en = {
     hold: "Hold it there!", hot: "Hot", warmer: "Warmer", lukewarm: "Lukewarm", cold: "Cold",
     count: (found: number, of: number) => `${found} of ${of}`,
     summary: () => "All the pictures found",
+  },
+  tower: {
+    name: "Wobbly Tower",
+    goal: "Stack the blocks up to the line, and keep the tower standing",
+    picture: "A lime crane with a cyan block on its rope, over a crooked tower of pink and cyan blocks",
+    controls: ["Move the crane", "Lower the block"] as readonly string[],
+    blocks: (built: number, of: number) => `${built} of ${of} blocks`,
+    leansLeft: "← Leaning", leansRight: "Leaning →",
+    slipping: "Slipping off!", tipping: "It's falling!", hold: "Stay up…", stands: "It stands!",
+    summary: (falls: number) => falls === 0 ? "Nothing fell" : falls === 1 ? "1 crash" : `${falls} crashes`,
   },
 
   /** What stops the game. */

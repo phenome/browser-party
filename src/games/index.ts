@@ -3,6 +3,7 @@ import { engines } from "./engines.ts";
 import type { Game } from "./game.ts";
 import { marble } from "./marble.ts";
 import { shadow } from "./shadow.ts";
+import { tower } from "./tower.ts";
 
-export const GAMES = [marble, engines, shadow] as unknown as readonly Game[];
+export const GAMES = [marble, engines, shadow, tower] as unknown as readonly Game[];
 export const gameOf = (id: number): Game | undefined => GAMES.find(game => game.id === id);

@@ -45,7 +45,7 @@ export class Tab {
   readonly #browser: Browser;
   readonly page: Page;
   #cdp: Promise<CDPSession> | undefined;
-  #fingers: number[] = [];
+  #fingers: { id: number; x: number; y: number }[] = [];
   /** Reading the canvas for a picture stops the page, for seconds while other browsers are busy. */
   #pictured = false;
   get touching(): boolean { return this.#fingers.length > 0; }
@@ -170,13 +170,13 @@ export class Tab {
 
   /** Puts these fingers on the screen, moves the ones that are there and lifts those left out. */
   async touch(...fingers: { id: number; x: number; y: number }[]): Promise<void> {
-    const down = new Set(this.#fingers), stay = fingers.filter(f => down.has(f.id)), fresh = fingers.filter(f => !down.has(f.id));
+    const down = new Set(this.#fingers.map(f => f.id)), lifted = this.#fingers.filter(f => !fingers.some(({ id }) => id === f.id)), stay = fingers.filter(f => down.has(f.id)), fresh = fingers.filter(f => !down.has(f.id));
     const dispatch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: typeof fingers) =>
       this.#send("Input.dispatchTouchEvent", { type, touchPoints });
-    if (stay.length < down.size) await dispatch("touchEnd", stay);
+    if (lifted.length) await dispatch("touchEnd", lifted); // Chromium lifts the ones it is given
     if (stay.length) await dispatch("touchMove", stay);
     for (let i = 0; i < fresh.length; i++) await dispatch("touchStart", [...stay, ...fresh.slice(0, i + 1)]);
-    this.#fingers = fingers.map(f => f.id);
+    this.#fingers = [...fingers];
   }
   /** What the system does when it takes a gesture for itself. */
   async cancelTouch(): Promise<void> {
