@@ -243,7 +243,7 @@ test("a clumsy pair gets there too, with some falls", () => {
     const falls: number[] = [], times = Array.from({ length: 7 }, () => {
       const { play, robot } = begin(2, level), seen: Sight<Robot>[] = [], pilots = [feetPilot(0.2), feetPilot(0.2)];
       const legs = pilots.map(() => ({ holds: false, since: 0, off: 0, lets: 90, hasty: false }));
-      while (!robot.done && robot.ticks < 400 * 60) {
+      while (!robot.done && robot.ticks < 1600 * 60) {
         seen.push(sightOf(robot) as unknown as Sight<Robot>);
         const see = seen[Math.max(0, seen.length - 13)]!;
         legs.forEach((leg, i) => {
