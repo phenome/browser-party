@@ -136,6 +136,15 @@ export const ptBR: Words = {
     slipping: "Está escorregando!", tipping: "Vai cair!", hold: "Fique em pé…", stands: "Ficou em pé!",
     summary: falls => falls === 0 ? "Nada caiu" : falls === 1 ? "1 desabamento" : `${falls} desabamentos`,
   },
+  mirrors: {
+    name: "Luz no Espelho",
+    goal: "Girem os dois espelhos e levem a luz até o cristal que dorme",
+    picture: "Uma lanterna cuja luz passa por um espelho rosa e um ciano até um cristal verde-limão que brilha",
+    controls: ["Espelho rosa", "Espelho ciano"],
+    miss: "Achem o espelho", caught: "Achem o cristal", near: "Quase lá!", hold: "Segurem assim!", awake: "Ele acordou!",
+    count: (awake, of) => `${awake} de ${of}`,
+    summary: () => "Todos os cristais acordados",
+  },
 
   fatal: {
     stopped: "O jogo parou por causa de um erro. O console do navegador tem os detalhes.",

@@ -135,6 +135,15 @@ export const en = {
     slipping: "Slipping off!", tipping: "It's falling!", hold: "Stay up…", stands: "It stands!",
     summary: (falls: number) => falls === 0 ? "Nothing fell" : falls === 1 ? "1 crash" : `${falls} crashes`,
   },
+  mirrors: {
+    name: "Mirror Relay",
+    goal: "Turn the two mirrors and send the light to the sleeping crystal",
+    picture: "A lantern whose light goes by a pink and a cyan mirror to a glowing lime crystal",
+    controls: ["Pink mirror", "Cyan mirror"] as readonly string[],
+    miss: "Find the mirror", caught: "Find the crystal", near: "Almost there!", hold: "Hold it there!", awake: "It's awake!",
+    count: (awake: number, of: number) => `${awake} of ${of}`,
+    summary: () => "All the crystals are awake",
+  },
 
   /** What stops the game. */
   fatal: {

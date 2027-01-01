@@ -28,6 +28,7 @@ The players are two teams, and each holds a control or two of its own. What a te
 | Shadow Match | One turns the blocks left and right, the other up and down, until the shadow fills the outline. From level 5 on, the second team rolls them too. Someone alone never has to | Tilt, or drag | Arrow keys or W A S D |
 | Two Left Feet | Each has a leg of the robot, to walk it to the finish. Holding lifts the foot and swings it forward, and letting go puts it down. With both feet in the air it falls on its nose | Hold the screen | Hold Space or the mouse button |
 | Wobbly Tower | One drives the crane, the other lowers the block on its rope, to stack a tower up to the line | Tilt, or drag; hold the screen | Arrow keys or A D; Space or the mouse button |
+| Mirror Relay | One turns the first mirror with left and right, the other the second with forward and back, to send the light to a sleeping crystal until it wakes up | Tilt, or drag | Arrow keys or W A S D |
 
 After a level, half the players choose **Next level** (or press Enter) or **Back to games**. The room remembers how far each game got, and takes over the levels of whoever opened it. Levels get harder up to the tenth, and go on for ever after it, each with a new map:
 
@@ -36,6 +37,7 @@ After a level, half the players choose **Next level** (or press Enter) or **Back
 - **Shadow Match:** three of 20 shapes, none of them again until all were there, that start further off and have to match better.
 - **Two Left Feet:** a new way each time, longer and with fewer flags to come back to. Hurdles come from level 2 on, stairs from 4, stones with gaps from 6 and ice from 8.
 - **Wobbly Tower:** new blocks each time, more of them, narrower and in odd shapes, on a longer rope that swings more, then in the wind, and with more of the tower loose before a clamp holds it.
+- **Mirror Relay:** three to seven crystals, each with a new board, that get smaller, with more walls. From level 4 on, some can only be reached by a third mirror that is fixed, and from level 6 on, some move.
 
 A link keeps working. If its room has ended, the first to follow it opens a new one with the same code, and the others find them there. A page that loses its connection goes back to its room by itself, and a phone does so when the player comes back from another app.
 
