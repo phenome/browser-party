@@ -353,6 +353,9 @@ async function tilting(): Promise<void> {
       await tab.waitToSee("the ball dragged right", s => s.players[0]!.x === 1);
       assert.equal(await tab.page.locator("#pad").evaluate(pad => getComputedStyle(pad).getPropertyValue("--x")), "1.00");
       if (shot("tilt")) await tab.picture(shot(`tilt-${name}-dragged`) as string);
+      // Once it was there to read, the game gets its room.
+      await tab.page.locator("#notice").waitFor({ state: "hidden", timeout: 7000 });
+      assert(await tab.page.locator("#pad").isVisible());
       assert.deepEqual(await tab.asks(), { x: 1, y: 0, left: false, right: true });
       await tab.touch();
       await waitForLog(`tilt ${log}`, line => line.type === "tilt_problem" && line.problem === log);

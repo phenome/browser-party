@@ -63,7 +63,7 @@ export class Tab {
   static async open(url: string, flags: readonly string[] = GPU, device: BrowserContextOptions = { viewport: { width: 960, height: 600 } }, ...before: ((() => void) | undefined)[]): Promise<Tab> {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--headless=new", "--mute-audio", ...flags] });
     try {
-      const page = await browser.newPage(device);
+      const page = await browser.newPage({ locale: "en-US", ...device }); // whatever this computer speaks
       const tab = new Tab(browser, page);
       await page.addInitScript(() => {
         window.links = [];

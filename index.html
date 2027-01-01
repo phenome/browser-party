@@ -82,17 +82,17 @@
   #hint { font-size: 21px; font-weight: 900; line-height: 1.2; text-wrap: balance; }
   #notice { max-width: 420px; padding: 8px 16px; border-radius: 14px; background: var(--orange); color: var(--ink); text-align: center; font-size: 18px; font-weight: 900; line-height: 1.2; }
   /* Fingers go through it to the canvas, which hears them everywhere. */
-  #pad { --x: 0; --y: 0; position: relative; width: 116px; height: 116px; border-radius: 50%; background: #141d45cc; box-shadow: 0 0 0 4px var(--orange); color: var(--soft); font-size: 20px; line-height: 1; }
-  #pad i { position: absolute; inset: 33px; border-radius: 50%; background: var(--orange); box-shadow: 0 4px 0 #0005; transform: translate(calc(var(--x) * 32px), calc(var(--y) * -32px)); }
-  #pads { display: flex; justify-content: space-around; width: 100%; } /* with two of them, each is in its half */
+  #pad { --x: 0; --y: 0; position: relative; width: 92px; height: 92px; border-radius: 50%; background: #141d45cc; box-shadow: 0 0 0 4px var(--orange); color: var(--soft); font-size: 20px; line-height: 1; }
+  #pad i { position: absolute; inset: 26px; border-radius: 50%; background: var(--orange); box-shadow: 0 4px 0 #0005; transform: translate(calc(var(--x) * 25px), calc(var(--y) * -25px)); }
+  #pads { display: flex; justify-content: space-around; align-items: center; width: 100%; } /* with two of them, each is in its half */
   #pads:not(:has(> :not([hidden]))) { display: none; }
-  #press { width: 100px; height: 100px; margin: 8px; border-radius: 50%; background: #141d45cc; box-shadow: 0 0 0 4px var(--orange); }
-  #press::after { content: ""; display: block; width: 64px; height: 64px; margin: 18px; border-radius: 50%; background: var(--orange); box-shadow: 0 6px 0 #0005; }
+  #press { width: 84px; height: 84px; margin: 4px; border-radius: 50%; background: #141d45cc; box-shadow: 0 0 0 4px var(--orange); }
+  #press::after { content: ""; display: block; width: 54px; height: 54px; margin: 15px; border-radius: 50%; background: var(--orange); box-shadow: 0 6px 0 #0005; }
   #press.pressed::after { background: var(--cream); box-shadow: none; transform: translateY(4px); }
   #pad b { position: absolute; display: none; }
   #pad.across .side, #pad.along .up { display: block; }
-  #pad .side { top: 48px; left: 9px; } #pad .side + .side { left: auto; right: 9px; }
-  #pad .up { left: 0; right: 0; text-align: center; top: 7px; } #pad .up + .up { top: auto; bottom: 7px; }
+  #pad .side { top: 36px; left: 6px; } #pad .side + .side { left: auto; right: 6px; }
+  #pad .up { left: 0; right: 0; text-align: center; top: 4px; } #pad .up + .up { top: auto; bottom: 4px; }
   #actions { display: flex; gap: 8px; }
   #jobs { display: flex; justify-content: center; gap: 8px; max-width: 100%; }
   .team { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px 4px 8px; border-radius: 14px; background: var(--panel); font-size: 13px; }
@@ -155,10 +155,6 @@
     #bottom { left: auto; width: 168px; bottom: calc(10px + var(--bottom)); }
     #hint { font-size: 17px; }
     #notice { font-size: 14px; padding: 6px 10px; }
-    #pad { width: 92px; height: 92px; }
-    #pad i { inset: 26px; transform: translate(calc(var(--x) * 25px), calc(var(--y) * -25px)); }
-    #pad .side { top: 36px; left: 6px; } #pad .side + .side { right: 6px; }
-    #pad .up { top: 4px; } #pad .up + .up { bottom: 4px; }
     /* The one to drag on is at the left, under the thumb. */
     #pads:has(#press:not([hidden])) #pad { position: fixed; left: calc(20px + var(--left)); bottom: calc(14px + var(--bottom)); }
     #press { width: 60px; height: 60px; margin: 4px; }

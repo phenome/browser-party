@@ -270,6 +270,9 @@ function ask(button: HTMLElement, { asked, needed, mine }: Asking, plain: string
 
 export interface Result { readonly level: number; readonly seconds: number; readonly note: string; readonly next: Asking }
 
+/** Milliseconds to read what is wrong with tilting. After them the game gets the room, and the pad and the hint still say what to do. */
+const READ = 5000;
+
 /** What a round shows around the game: what to do, who does what, the time, and the way back. */
 export class RoundScreen {
   readonly #root = find("#round");
@@ -289,6 +292,8 @@ export class RoundScreen {
   readonly #allow = find<HTMLButtonElement>("#allow");
   readonly #changed = find("#changed");
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** What was last said to be wrong with tilting, and until when it is shown. */
+  #wrong = { words: "", until: 0 };
   #shown = "";
   #meters: { control: number; way: Way; team: HTMLElement; each: { seat: number; dot: HTMLElement }[] }[] = [];
   #people = new Map<number, HTMLElement>();
@@ -389,8 +394,10 @@ export class RoundScreen {
   }
   /** What is wrong with tilting, whether a tap can allow it, and whether the way the phone is held can be made level. */
   tilt(problem: string | undefined, ask: boolean, center: boolean): void {
+    if (center) this.#wrong.words = ""; // it works again, so the next problem is news
+    if (problem && problem !== this.#wrong.words) this.#wrong = { words: problem, until: performance.now() + READ };
     say(this.#notice, problem ?? "");
-    this.#notice.hidden = !problem;
+    this.#notice.hidden = !problem || !ask && performance.now() > this.#wrong.until;
     this.#allow.hidden = !ask;
     this.#center.hidden = !center;
   }

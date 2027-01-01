@@ -43,7 +43,7 @@ A link keeps working. If its room has ended, the first to follow it opens a new 
 
 The page is in English, or in Brazilian Portuguese if the browser asks for Portuguese first.
 
-However the phone was held just before a round is level, and the game slowly follows when the player holds it another way. **Center** sets it at once. An iPhone asks before it lets a page feel it tilt. A phone whose usual sensor is missing or stuck tilts with its accelerometer instead. When nothing works, or the readings stop changing, the page says so and shows a pad to drag on, though dragging works anywhere. Phones give readings only to pages on HTTPS.
+However the phone was held just before a round is level, and the game slowly follows when the player holds it another way. **Center** sets it at once. An iPhone asks before it lets a page feel it tilt. A phone whose usual sensor is missing or stuck tilts with its accelerometer instead. When nothing works, or the readings stop changing, the page says so for a few seconds and shows a pad to drag on, though dragging works anywhere. Phones give readings only to pages on HTTPS.
 
 ## The games' code
 
