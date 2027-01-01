@@ -46,6 +46,27 @@ describe("a step", () => {
     expect(robot.setbacks).toBe(0);
     expect(robot.ticks / 60).toBeLessThan(33);
   });
+  test.each([39, 47, 57])("in a brisk march, each leg %p of 90 ticks, passes the flags and wins", ticks => {
+    const { play, robot } = begin(2);
+    while (!robot.done && robot.ticks < 40 * 60) {
+      team(play, LEFT, play.tick % 90 < ticks);
+      team(play, RIGHT, (play.tick + 45) % 90 < ticks);
+      play.step();
+    }
+    expect(robot.done).toBe(true);
+    expect(robot.setbacks).toBe(0);
+    expect(robot.progress).toBe(robot.path.flags.length - 2);
+  });
+  test("that only half of a team holds comes to an end by itself", () => {
+    const { play, robot } = begin(4);
+    for (const seat of [0, 1]) play.hold(seat, { left: true, right: true });
+    for (let i = 0; i < 170; i++) {
+      play.step();
+      expect(robot.setbacks).toBe(0);
+    }
+    expect(robot.doing[LEFT]).toBe(DOWN);
+    expect(robot.doing[RIGHT]).toBe(DOWN);
+  });
   test("may begin while the other foot is still coming down", () => {
     const { play, robot } = begin(2);
     for (let i = 0; i < 8; i++) {

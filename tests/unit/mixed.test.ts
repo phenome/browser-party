@@ -161,7 +161,7 @@ test("someone with two buttons has a half or an arrow for each", () => {
 });
 
 describe("the match and the page agree", () => {
-    function pushes(play: Play) {
+  function pushes(play: Play) {
     const members = membersOf(play.players.map(({ seat, job, still, x, y, left, right }) => ({ seat, job, still, x, y, left, right, isOwner: false })), {} as never);
     const match = { x: play.ask("sideways", CRANE), pressed: play.ask("pressed", LOWER) };
     expect({ x: pushOn(CRANE, members).x, pressed: pushOn(LOWER, members).pressed }).toEqual(match);

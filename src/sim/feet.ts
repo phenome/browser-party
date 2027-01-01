@@ -110,7 +110,8 @@ export class Robot extends Round {
     }
     this.follow(dt);
 
-    if (this.doing[LEFT] !== DOWN || this.doing[RIGHT] !== DOWN) return;
+    // One foot on the ground is enough: whoever walks briskly never has both there.
+    if (this.doing[LEFT] !== DOWN && this.doing[RIGHT] !== DOWN) return;
     const behind = Math.min(this.footX[LEFT]!, this.footX[RIGHT]!);
     for (let i: i32 = this.progress + 1; i + 1 < this.path.flags.length; i++) {
       if (behind < this.path.flags[i]! - MAT) continue;
@@ -165,6 +166,8 @@ export class Robot extends Round {
         if (push > 0 && x < Math.min(this.footX[other]! + STEP, end - 0.1)) down = false;
         // Half of a team gives way to the other leg, whose team agrees.
         if (this.most[leg]! < MOST && this.doing[other] === LIFTED && this.push[other]! > MOST) down = true;
+        // And it ends its step, or it would hang there until the others press too.
+        if (this.most[leg]! < MOST && x > end - 0.1) down = true;
         if (place === NOWHERE) down = false;
       }
       if (down) {
