@@ -39,7 +39,7 @@ export enum End { Edge, Wall, Back, Crystal }
 export class Rays {
   dice = new Dice();
   /** How many crystals the level has. */
-  crystals: i32 = 3;
+  crystals: i32 = 4;
   /** 1 if the lamp is on the right, and -1 if it is on the left. The same for the second mirror. */
   lampSide: i32 = 1;
   side: i32 = 1;
@@ -66,12 +66,13 @@ export class Rays {
   build(seed: i32, level: i32, nth: i32): void {
     const hard: i32 = Math.min(level, HARDEST) - 1;
     this.dice.seed = seed;
-    this.crystals = [3, 3, 4, 4, 5, 5, 6, 6, 7, 7][hard]!;
+    // A level has one more crystal than the last, or more of them that are unlike the plain ones.
+    this.crystals = [4, 5, 5, 6, 6, 7, 8, 8, 9, 10][hard]!;
     this.crystalSize = 0.8 - hard * 0.035;
     this.secondHalf = 1 - hard * 0.025;
     // How many of them need the fixed mirror, and how many move.
-    let fixed: i32 = [0, 0, 0, 1, 1, 2, 2, 2, 3, 3][hard]!;
-    let moving: i32 = [0, 0, 0, 0, 0, 1, 1, 2, 3, 4][hard]!;
+    let fixed: i32 = [0, 0, 1, 1, 2, 2, 2, 3, 3, 4][hard]!;
+    let moving: i32 = [0, 0, 0, 0, 0, 1, 2, 3, 5, 6][hard]!;
     const walls: i32 = [0, 1, 2, 2, 3, 3, 4, 4, 5, 6][hard]!;
     const room: i32 = [7, 7, 6, 6, 6, 5, 5, 5, 4, 4][hard]!;
     this.lampSide = this.dice.roll(2) * 2 - 1;

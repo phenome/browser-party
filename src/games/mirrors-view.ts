@@ -10,6 +10,7 @@ import { Flare, Light } from "../view/light.ts";
 import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
 import type { Push, Sight, View } from "./game.ts";
 import { Board } from "./mirrors.ts";
+import { Rises } from "./rises.ts";
 
 /** How high the light is, and the walls that stop it. */
 const HIGH = 1.1, WALL = 1.3;
@@ -147,7 +148,7 @@ export class MirrorsView implements View<Mirrors> {
   readonly #row: { foot: Mesh; mesh: Mesh; material: MeshStandardMaterial }[] = [];
   readonly #flyer: Mesh;
   readonly #confetti = new Confetti(0.26, 9);
-  #cheered = false;
+  readonly #woke = new Rises();
   #since = 9;
   #reach = 0;
 
@@ -320,11 +321,10 @@ export class MirrorsView implements View<Mirrors> {
     });
     this.#drawShelf(round, dark ? part : 1, celebrates, now);
 
-    if (celebrates && !this.#cheered) {
+    if (this.#woke.risen(round, round?.progress ?? 0)) {
       this.#since = 0;
-      this.#confetti.burst(this.#at.crystal.x, 1.8, this.#at.crystal.z, round.progress === map.crystals ? 7 : 4.5);
+      this.#confetti.burst(this.#at.crystal.x, 1.8, this.#at.crystal.z, round?.progress === map.crystals ? 7 : 4.5);
     }
-    this.#cheered = celebrates;
     this.#since += seconds;
     const fades = Math.max(0, 1 - this.#since / 0.8);
     this.#burst.show(this.#at.crystal.x, HIGH, this.#at.crystal.z, 3 + (1 - fades ** 3) * 8, fades ** 1.5, this.camera, this.#since * 0.7);

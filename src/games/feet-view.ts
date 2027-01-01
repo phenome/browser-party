@@ -9,6 +9,7 @@ import { COMING_DOWN, DOWN, DROPPED, FALL_TICKS, GRIP, HIPS, LIFTED, type Robot 
 import { HEEL, HURDLE, NOWHERE, TOE, Trail } from "../sim/path.ts";
 import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
+import { Rises } from "./rises.ts";
 
 /** Half of the way's depth, and how far each boot is from its middle. The left one is behind the right one. */
 const DEEP = 1.15;
@@ -56,9 +57,11 @@ export class FeetView implements View<Robot> {
   #built = "";
   #trail = new Trail();
   #flags: { cloth: Mesh; paint: MeshStandardMaterial }[] = [];
-  #progress = 0;
-  #cheered = false;
+  readonly #flagged = new Rises();
+  readonly #finished = new Rises();
   #wasDown = false;
+  /** Ticks for which it still had to lie there in the last frame. */
+  #lay = 0;
   /** Seconds since it came back at a flag, and since a foot last moved. */
   #back = 9;
   #waited = 0;
@@ -168,7 +171,6 @@ export class FeetView implements View<Robot> {
     const trail = this.#trail;
     trail.build(seed, level);
     clearAway(this.#map);
-    this.#progress = 0;
     this.#back = 9;
 
     const planks = new Toy(), ice = new Toy(), things = new Toy();
@@ -239,8 +241,10 @@ export class FeetView implements View<Robot> {
     const pit = down && round!.how === DROPPED, done = round?.done ?? false;
     const wobble = round && !down ? round.wobble : 0;
 
-    this.#back = this.#wasDown && !down ? 0 : this.#back + seconds;
+    // A fall that was guessed wrong is taken back long before its end.
+    this.#back = this.#wasDown && !down && this.#lay < FALL_TICKS / 2 ? 0 : this.#back + seconds;
     this.#wasDown = down;
+    this.#lay = round?.fallen ?? 0;
     // The body sways after the feet.
     const up = feet.map(({ doing }) => Number(doing !== DOWN));
     const panic = upTo1(wobble * 1.6);
@@ -353,10 +357,8 @@ export class FeetView implements View<Robot> {
     this.#beacon.rotation.y = now * 1.5;
     this.#beacon.visible = !!round && !done && goal - at.x > 2.5;
 
-    if (reached > this.#progress) this.#confetti.burst(trail.flags[reached]!, trail.topAt(trail.flags[reached]!) + 1.8, -0.6, 2.6);
-    this.#progress = reached;
-    if (done && !this.#cheered) this.#confetti.burst(at.x, at.y + 1, 0.6, 6);
-    this.#cheered = done;
+    if (this.#flagged.risen(round, reached)) this.#confetti.burst(trail.flags[reached]!, trail.topAt(trail.flags[reached]!) + 1.8, -0.6, 2.6);
+    if (this.#finished.risen(round, Number(done))) this.#confetti.burst(at.x, at.y + 1, 0.6, 6);
     this.#confetti.move(seconds);
     // It is already at the flag when the robot lands there.
     const flag = trail.flags[reached]!, soon = down && round!.fallen < 18;

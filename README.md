@@ -37,7 +37,7 @@ After a level, half the players choose **Next level** (or press Enter) or **Back
 - **Shadow Match:** three of 20 shapes, none of them again until all were there, that start further off and have to match better.
 - **Two Left Feet:** a new way each time, longer and with fewer flags to come back to. Hurdles come from level 2 on, stairs from 4, stones with gaps from 6 and ice from 8.
 - **Wobbly Tower:** new blocks each time, more of them, narrower and in odd shapes, on a longer rope that swings more, then in the wind, and with more of the tower loose before a clamp holds it.
-- **Mirror Relay:** three to seven crystals, each with a new board, that get smaller, with more walls. From level 4 on, some can only be reached by a third mirror that is fixed, and from level 6 on, some move.
+- **Mirror Relay:** four to ten crystals, each with a new board, that get smaller, with more walls. From level 3 on, some can only be reached by a third mirror that is fixed, and from level 6 on, some move.
 
 A link keeps working. If its room has ended, the first to follow it opens a new one with the same code, and the others find them there. A page that loses its connection goes back to its room by itself, and a phone does so when the player comes back from another app.
 

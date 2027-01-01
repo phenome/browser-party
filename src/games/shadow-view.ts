@@ -7,6 +7,7 @@ import { HOLD_TICKS, Sculpture } from "../sim/shadow.ts";
 import { aim, blockShape, Confetti, litScene, NIGHT, PAINT, Toy, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
 import { CELL, cells, outline, PICTURE_LIST, type Picture } from "./pictures.ts";
+import { Rises } from "./rises.ts";
 import { pictureOf, warmth } from "./shadow.ts";
 
 const WALL_Z = -7.5;
@@ -48,7 +49,7 @@ export class ShadowView implements View<Sculpture> {
   }
   readonly #confetti = new Confetti(0.3, 8);
   readonly #lamp: Mesh;
-  #cheered = false;
+  readonly #found = new Rises();
 
   constructor() {
     this.#lit.sun.intensity = 3.4;
@@ -91,8 +92,7 @@ export class ShadowView implements View<Sculpture> {
     });
     if (round && !ready && round.held > 0) this.#turning.scale.setScalar(1 + 0.03 * round.held / HOLD_TICKS);
     else this.#turning.scale.setScalar(ready ? 1 + 0.03 * Math.sin(now * 14) * Math.min(1, (round?.cheer ?? 0) / 60) : 1);
-    if (ready && !this.#cheered) this.#confetti.burst(0, 0, 3, 7);
-    this.#cheered = ready;
+    if (this.#found.risen(round, round?.progress ?? 0)) this.#confetti.burst(0, 0, 3, 7);
     this.#confetti.move(seconds);
   }
 

@@ -33,6 +33,13 @@ describe.each(LEVELS)("every board of level %p", level => {
       expect(Math.abs(beam.off), name).toBeLessThan(0.001);
     }
   }));
+  test("can be lit by hands that aren't quite steady", () => boards(level, EACH, (map, ticks, name) => {
+    for (const at of ticks) for (const first of [-0.02, 0.02]) for (const second of [-0.015, 0.015]) {
+      beam.shine(map, map.aimFirst() + first, map.aimSecond(), at);
+      beam.shine(map, map.aimFirst() + first, map.aimSecond() + beam.off + second, at);
+      expect([beam.end, beam.caught], name).toEqual([End.Crystal, true]);
+    }
+  }));
   test("needs both mirrors", () => boards(level, EACH * 5, (map, ticks, name) => {
     for (const at of ticks) for (let first = -MOST_TURN; first <= MOST_TURN; first += 0.01) for (const second of [-1, 0, 1]) {
       beam.shine(map, first, second, at);
@@ -113,7 +120,7 @@ test("a team turns as its players do on average, and one who rests doesn't hold 
   expect(Math.abs(turned(4, play => { play.hold(0, { x: 1 }); play.hold(2, { x: -1 }); }))).toBeLessThan(0.01);
 });
 
-/** People who see everything a third of a second late, always push as hard as they can, and let go now and then. */
+/** People who see everything a third of a second late, always push as hard as they can, tap once they are close, and let go now and then. */
 function clumsy(level: number, players: number): { seconds: number; done: boolean } {
   const play = new Play(players).start(MIRRORS, level), pilots = play.players.map(() => mirrorsPilot()), seen: Sight<Mirrors>[] = [];
   const away = play.players.map(() => 0);
@@ -122,7 +129,10 @@ function clumsy(level: number, players: number): { seconds: number; done: boolea
     const see = seen[Math.max(0, seen.length - 21)]!;
     play.players.forEach((player, i) => {
       if (Math.random() < 0.01) away[i] = 40;
-      const rests = away[i]!-- > 0, push = (control: number) => rests ? 0 : Math.sign(pilots[i]!(see, control));
+      const rests = away[i]!-- > 0, push = (control: number) => {
+        const wish = pilots[i]!(see, control);
+        return rests || see.held > 0 || Math.abs(wish) < 0.4 && play.tick % 24 >= 8 ? 0 : Math.sign(wish);
+      };
       play.hold(player.seat, { x: player.job & 1 ? push(0) : 0, y: player.job & 2 ? push(1) : 0 });
     });
     play.step();

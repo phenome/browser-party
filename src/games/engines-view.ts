@@ -7,6 +7,7 @@ import { Course, REACH } from "../sim/course.ts";
 import { FEET, type Ship } from "../sim/engines.ts";
 import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
+import { Rises } from "./rises.ts";
 
 const FREE = "#d7def5";
 const ROCK = 1.5;
@@ -55,8 +56,8 @@ export class EnginesView implements View<Ship> {
   #built = "";
   #course = new Course();
   #rocks: ReturnType<typeof rocks> = [];
-  #setbacks = 0;
-  #cheered = false;
+  readonly #bangs = new Rises();
+  readonly #landed = new Rises();
   #screen = { width: 1, height: 1, insets: NO_INSETS, card: false };
   #lookX = 2;
   #lookY = 2;
@@ -170,10 +171,8 @@ export class EnginesView implements View<Ship> {
     this.#beacon.rotation.y = now * 1.5;
     this.#beacon.visible = !!round && !round.done && Math.abs(at.x - last.x) > 3;
 
-    if (round && round.setbacks > this.#setbacks) this.#confetti.burst(at.x, at.y, 0.5, 6);
-    this.#setbacks = round?.setbacks ?? 0;
-    if (round?.done && !this.#cheered) this.#confetti.burst(at.x, at.y + 1, 0.5, 7);
-    this.#cheered = round?.done ?? false;
+    if (this.#bangs.risen(round, round?.setbacks ?? 0)) this.#confetti.burst(at.x, at.y, 0.5, 6);
+    if (this.#landed.risen(round, Number(round?.done ?? false))) this.#confetti.burst(at.x, at.y + 1, 0.5, 7);
     this.#confetti.move(seconds);
 
     // The camera looks a bit ahead of the ship, and never far under the ground.

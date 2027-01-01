@@ -133,8 +133,8 @@ export const ptBR: Words = {
     controls: ["Mover o guindaste", "Baixar o bloco"],
     blocks: (built, of) => `${built} de ${of} blocos`,
     leansLeft: "← Inclinando", leansRight: "Inclinando →",
-    slipping: "Está escorregando!", tipping: "Vai cair!", hold: "Fique em pé…", stands: "Ficou em pé!",
-    summary: falls => falls === 0 ? "Nada caiu" : falls === 1 ? "1 desabamento" : `${falls} desabamentos`,
+    slipping: "Está escorregando!", tipping: "Vai cair!", hold: "Aguenta, torre!", stands: "Ficou em pé!",
+    summary: falls => falls === 0 ? "Nada caiu" : falls === 1 ? "1 queda" : `${falls} quedas`,
   },
   mirrors: {
     name: "Luz no Espelho",

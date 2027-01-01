@@ -201,16 +201,22 @@ export function towerPilot(ahead = 0): Pilot<Tower> {
 }
 
 /** Mirror Relay: the first mirror's light to the middle of the second, and that one's to the crystal. */
-export function mirrorsPilot(): Pilot<Mirrors> {
+export function mirrorsPilot(ahead = 0): Pilot<Mirrors> {
   const map = new Rays(), beam = new Beam();
   let board = -1;
-  const push = (off: number, enough: number) => Math.abs(off) < enough ? 0 : Math.sign(off) * Math.min(1, 0.3 + Math.abs(off) * 2);
+  // A mirror goes on turning until the player sees it, lets go and it has slowed down. Whoever holds a key can only push
+  // fully, and without this would swing past the crystal for ever.
+  const push = (off: number, speed: number, enough: number) => {
+    const left = off - speed * 0.45 * (ahead + 0.25);
+    return Math.abs(left) < enough || left * off < 0 ? 0 : Math.sign(left) * Math.min(1, 0.3 + Math.abs(left) * 2);
+  };
   return (see, control) => {
     if (see.cheer > 0) return 0;
     if (see.board !== board) map.build(see.seed, see.level, board = see.board);
-    if (control === 0) return push(map.aimFirst() - see.first, 0.04);
+    // With both mirrors twice as far off as this, the light can miss a small crystal behind the fixed mirror, and then nobody would move again.
+    if (control === 0) return push(map.aimFirst() - see.first, see.firstSpeed, 0.015);
     beam.shine(map, see.first, see.second, see.ticks);
-    return push(beam.off, 0.03);
+    return push(beam.off, see.secondSpeed, 0.01);
   };
 }
 

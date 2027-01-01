@@ -92,14 +92,18 @@ describe("each level of Mirror Relay", () => {
     }
     return mean(all);
   })));
-  test("has at least as many crystals", () => rises(boards(map => map.crystals)));
+  test("has more crystals, or more of them unlike the plain ones", () => {
+    const crystals = boards(map => map.crystals), odd = boards(map => map.fixed || map.track > 0 ? 1 : 0).map((part, i) => part * crystals[i]!);
+    rises(crystals);
+    LEVELS.slice(1).forEach((_, i) => expect(crystals[i + 1]! + odd[i + 1]!).toBeGreaterThan(crystals[i]! + odd[i]! + 0.9));
+  });
   test("has smaller ones", () => rises(boards(map => 2 - map.crystalSize)));
   test("has more walls", () => rises(boards(map => map.walls.length / 4)));
   test("starts farther off", () => rises(boards(map => Math.abs(map.startFirst - map.aimFirst()) + Math.abs(map.startSecond - map.aimSecond()))));
   test("has more by the fixed mirror or on the move, and none of them at first", () => {
     const odd = boards(map => map.fixed || map.track > 0 ? 1 : 0);
     rises(odd);
-    expect(odd.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(odd.slice(0, 2)).toEqual([0, 0]);
     expect(odd.at(-1)).toBe(1);
   });
 });

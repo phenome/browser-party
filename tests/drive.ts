@@ -6,6 +6,8 @@ import { PILOTS, type Pilot } from "./pilots.ts";
 
 export type With = "keys" | "tilt" | "touch";
 const LOOK_MS = 40;
+/** A key is held or not, so whoever wants half of it taps. The milliseconds from one tap to the next. */
+const TAP_MS = 250;
 /** How the phone is held when the round starts, which is level. */
 export const HELD = 50;
 
@@ -34,8 +36,9 @@ export async function drive(tab: Tab, using: With, stop: (seen: Seen) => boolean
     const x = wish("sideways", "roll"), y = wish("forward"), pressed = buttons.filter(({ control }) => pilot!(seen.round!, control) > 0);
     if (using === "keys") {
       const keys: string[] = pressed.map(({ control }) => buttons.length > 1 ? (control ? "ArrowRight" : "ArrowLeft") : "Space");
-      if (Math.abs(x) > 0.25) keys.push(x > 0 ? "KeyD" : "ArrowLeft");
-      if (Math.abs(y) > 0.25) keys.push(y > 0 ? "ArrowUp" : "KeyS");
+      const taps = (amount: number) => performance.now() % TAP_MS < Math.abs(amount) * TAP_MS;
+      if (taps(x)) keys.push(x > 0 ? "KeyD" : "ArrowLeft");
+      if (taps(y)) keys.push(y > 0 ? "ArrowUp" : "KeyS");
       await tab.keys(...keys);
     } else {
       if (using === "tilt" && tilts) await tab.hold(HELD - degrees(y), degrees(x) / Math.cos(HELD * Math.PI / 180));

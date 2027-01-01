@@ -7,6 +7,7 @@ import { Blocks, PLINTH } from "../sim/blocks.ts";
 import { CRANE, FETCH_TICKS, LOWER, SLIP_TICKS, TIP_TICKS, Tower } from "../sim/tower.ts";
 import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
+import { Rises } from "./rises.ts";
 import { blocksOf, RISKY } from "./tower.ts";
 
 const DEEP = 1.7;
@@ -65,7 +66,12 @@ export class TowerView implements View<Tower> {
   #blocks = new Blocks();
   #bodies: Body[] = [];
   #loose: Loose[] = [];
-  #last: { count: number; fast: number; setbacks: number; done: boolean; poses: Pose[] } = { count: 0, fast: 0, setbacks: 0, done: false, poses: [] };
+  /** The last frame, from which what fell goes on falling. */
+  #last: { count: number; poses: Pose[] } = { count: 0, poses: [] };
+  readonly #falls = new Rises();
+  readonly #set = new Rises();
+  readonly #clamped = new Rises();
+  readonly #stands = new Rises();
   #tilt = 0;
   #screen = { width: 1, height: 1, insets: NO_INSETS, card: false };
   #low = -1.6;
@@ -133,7 +139,7 @@ export class TowerView implements View<Tower> {
     clearAway(this.#map);
     clearAway(this.#clamp);
     this.#loose = [];
-    this.#last = { count: 0, fast: 0, setbacks: 0, done: false, poses: [] };
+    this.#last = { count: 0, poses: [] };
     this.#low = this.#high = NaN;
     this.#bodies = Array.from({ length: blocks.count }, (_, i) => this.#body(i));
     this.#map.add(...this.#bodies.map(({ group }) => group));
@@ -246,7 +252,7 @@ export class TowerView implements View<Tower> {
     const scared = state.tipping > 0 || state.slip > 8 || Math.abs(worst) >= RISKY;
 
     // What fell since the last frame goes on falling from where it was.
-    if (round && state.setbacks > last.setbacks) {
+    if (this.#falls.risen(round, state.setbacks)) {
       const held = last.poses[last.count];
       if (count < last.count) for (let i = count; i < last.count; i++) this.#drop(this.#bodies[i]!, last.poses[i]!, last.poses[i]!.turn > 0 ? -1 : 1);
       else if (held) this.#drop(this.#bodies[count]!, held, held.turn > 0 ? -1 : 1);
@@ -274,11 +280,11 @@ export class TowerView implements View<Tower> {
     this.#light.visible &&= carries;
     this.#pointer.visible &&= carries;
 
+    if (this.#set.risen(round, count)) this.#bodies[count - 1]!.squash = 1;
     this.#bodies.forEach((body, i) => {
       const pose = poses[i], { group } = body;
       group.visible = !!pose;
       if (!pose) return;
-      if (i === count - 1 && count > last.count) body.squash = 1;
       body.squash = Math.max(0, body.squash - seconds * 2.6);
       const flat = Math.sin(body.squash * Math.PI * 3) * body.squash * 0.1;
       const grown = i === count && round ? Math.min(1, (state.ticks - this.#since(count, state)) / 9) : 1;
@@ -297,7 +303,7 @@ export class TowerView implements View<Tower> {
 
     this.#drawCrane(state, pushes, now, hangs);
     this.#drawWind(round ? Blocks.blows(blocks.wind, round.seed, state.ticks) : 0, now, seconds, lift);
-    this.#hold(fast, fastens ? 1 - state.fetch / FETCH_TICKS : 0);
+    this.#hold(state, poses, fastens ? 1 - state.fetch / FETCH_TICKS : 0);
 
     this.#sign.visible = !!round && !state.done && state.tipping === 0 && Math.abs(worst) >= RISKY && !fastens;
     const tower = poses[count - 1] ?? { x: 0, y: 0 };
@@ -305,10 +311,10 @@ export class TowerView implements View<Tower> {
     this.#sign.rotation.z = Math.sin(now * 9) * 0.12;
     this.#sign.scale.setScalar(1 + Math.sin(now * 9) * 0.08);
 
-    if (round && fast > last.fast) this.#confetti.burst(tower.x, top, 0.8, 4);
-    if (state.done && !last.done) this.#confetti.burst(tower.x, top + 0.5, 0.8, 7);
+    if (this.#clamped.risen(round, fast)) this.#confetti.burst(tower.x, top, 0.8, 4);
+    if (this.#stands.risen(round, Number(state.done))) this.#confetti.burst(tower.x, top + 0.5, 0.8, 7);
     this.#confetti.move(seconds);
-    this.#last = { count, fast, setbacks: state.setbacks, done: state.done, poses };
+    this.#last = { count, poses };
     this.#look(state, top, seconds);
   }
 
@@ -371,8 +377,8 @@ export class TowerView implements View<Tower> {
   }
 
   /** The clamp that comes from the mast and holds the tower below `fast`, or `closing` around its top. */
-  #hold(fast: number, closing: number): void {
-    const built = closing > 0 ? this.#last.count : fast, clamp = this.#clamp;
+  #hold({ xs, fast }: State, poses: readonly Pose[], closing: number): void {
+    const built = closing > 0 ? xs.length : fast, clamp = this.#clamp;
     clamp.visible = built > 0;
     if (!built) return;
     if (clamp.name !== `${this.#built} ${built}`) {
@@ -384,12 +390,13 @@ export class TowerView implements View<Tower> {
         toy.block(0.13, 0.22, DEEP + 0.2, PAINT.lime, [middle + side * (wide / 2 - 0.03), 0, 0], 0.05);
         toy.add(new SphereGeometry(0.1, 12, 8), PAINT.bulb, [middle + side * (wide / 2 - 0.16), 0, DEEP / 2 + 0.17]);
       }
-      const long = (this.#last.poses[built - 1]?.x ?? 0) + middle - wide / 2 - MAST + 0.2;
+      // The mast is that far from where the block is once it is held.
+      const long = xs[built - 1]! + middle - wide / 2 - MAST + 0.2;
       toy.block(long, 0.2, 0.2, PAINT.lime, [middle - wide / 2 + 0.2 - long / 2, 0, -DEEP / 2 - 0.3], 0.06);
       clamp.add(toy.mesh());
     }
     const part = closing > 0 ? 1 - (1 - closing) ** 3 : 1;
-    clamp.position.set((this.#last.poses[built - 1]?.x ?? 0) - (1 - part) * 7, this.#blocks.topOf(built - 1) + 0.2, 0);
+    clamp.position.set(poses[built - 1]!.x - (1 - part) * 7, this.#blocks.topOf(built - 1) + 0.2, 0);
   }
 
   /** The camera shows the top of the tower, the crane and the next line. */

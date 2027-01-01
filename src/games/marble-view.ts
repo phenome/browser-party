@@ -8,6 +8,7 @@ import { FORWARD, Marble, SIDEWAYS } from "../sim/marble.ts";
 import { HALF, HOLE_RADIUS, Maze, RADIUS } from "../sim/maze.ts";
 import { aim, clearAway, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
+import { Rises } from "./rises.ts";
 
 /** Radians the board leans at full tilt, on the screen. */
 const LEAN = 0.2;
@@ -71,7 +72,7 @@ export class MarbleView implements View<Marble> {
   #flags: MeshStandardMaterial[] = [];
   readonly #star: Mesh;
   readonly #confetti = new Confetti(0.35, 12);
-  #cheered = false;
+  readonly #arrived = new Rises();
 
   constructor() {
     const stand = new Toy();
@@ -167,8 +168,7 @@ export class MarbleView implements View<Marble> {
     }
     this.#flags.forEach((material, i) => paint(material, round && round.progress > i ? PAINT.lime : FREE, round && round.progress > i ? 0.4 : 0));
     this.#star.rotation.y = Math.sin(now * 2) * 0.3;
-    if (round?.done && !this.#cheered) this.#confetti.burst(this.#maze.goalX, 1, this.#maze.goalZ, 6);
-    this.#cheered = round?.done ?? false;
+    if (this.#arrived.risen(round, Number(round?.done ?? false))) this.#confetti.burst(this.#maze.goalX, 1, this.#maze.goalZ, 6);
     this.#confetti.move(seconds);
   }
 

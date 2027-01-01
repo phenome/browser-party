@@ -133,7 +133,7 @@ export const en = {
     blocks: (built: number, of: number) => `${built} of ${of} blocks`,
     leansLeft: "← Leaning", leansRight: "Leaning →",
     slipping: "Slipping off!", tipping: "It's falling!", hold: "Stay up…", stands: "It stands!",
-    summary: (falls: number) => falls === 0 ? "Nothing fell" : falls === 1 ? "1 crash" : `${falls} crashes`,
+    summary: (falls: number) => falls === 0 ? "Nothing fell" : falls === 1 ? "1 fall" : `${falls} falls`,
   },
   mirrors: {
     name: "Mirror Relay",
