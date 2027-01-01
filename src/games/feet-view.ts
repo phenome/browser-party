@@ -1,13 +1,14 @@
 // Draws Two Left Feet.
 import {
-  CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector3,
+  CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector3,
   type Material,
 } from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TEAM_COLORS } from "../seats.ts";
 import { COMING_DOWN, DOWN, DROPPED, FALL_TICKS, GRIP, HIPS, LIFTED, type Robot } from "../sim/feet.ts";
 import { HEEL, HURDLE, NOWHERE, TOE, Trail } from "../sim/path.ts";
-import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
+import { aim, beacon, blockShape, clearAway, Confetti, glossy, litScene, NO_INSETS, paint, PAINT, Toy, upTo1, WOODEN, type Insets } from "../view/toys.ts";
+import { Change } from "./change.ts";
 import type { Sight, View } from "./game.ts";
 import { Rises } from "./rises.ts";
 
@@ -32,7 +33,6 @@ const ICE = new MeshStandardMaterial({ color: "#b9ecff", roughness: 0.12, metaln
 const LIGHTS = new MeshBasicMaterial({ vertexColors: true });
 
 const mix = (from: number, to: number, part: number) => from + (to - from) * part;
-const upTo1 = (n: number) => Math.max(0, Math.min(1, n));
 
 /** What one leg is drawn with. */
 interface Leg { boot: Group; paint: MeshStandardMaterial; thigh: Mesh; shin: Mesh; knee: Mesh; ring: Group; good: Mesh; bad: Mesh; marks: MeshBasicMaterial; pointer: Mesh }
@@ -51,10 +51,10 @@ export class FeetView implements View<Robot> {
   readonly #stars = new Group();
   readonly #bob: Mesh;
   readonly #confetti = new Confetti(0.24, 7);
-  readonly #beacon: Mesh;
+  readonly #beacon = beacon(0.34, 0.55);
   /** What belongs to this way, and which one it is. */
   readonly #map = new Group();
-  #built = "";
+  readonly #change = new Change();
   #trail = new Trail();
   #flags: { cloth: Mesh; paint: MeshStandardMaterial }[] = [];
   readonly #flagged = new Rises();
@@ -159,15 +159,12 @@ export class FeetView implements View<Robot> {
     const star = new Toy();
     for (let i = 0; i < 4; i++) star.add(new SphereGeometry(0.08, 8, 6), PAINT.bulb, [Math.cos(i * Math.PI / 2) * 0.62, 0, Math.sin(i * Math.PI / 2) * 0.62]);
     this.#stars.add(star.mesh({ casts: false, receives: false, material: LIGHTS }));
-    this.#beacon = new Mesh(new ConeGeometry(0.34, 0.55, 4).rotateX(Math.PI), glossy(PAINT.lime, 0.6));
     this.scene.add(this.#map, this.#body, this.#stars, this.#confetti, this.#beacon);
   }
 
   /** Makes the same way as the match, and builds it if it isn't there yet. */
   #build(seed: number, level: number): void {
-    const name = `${seed} ${level}`;
-    if (name === this.#built) return;
-    this.#built = name;
+    if (!this.#change.to(seed, level)) return;
     const trail = this.#trail;
     trail.build(seed, level);
     clearAway(this.#map);
@@ -405,7 +402,6 @@ export class FeetView implements View<Robot> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     this.#screen = { width, height, insets, card };
   }
 }

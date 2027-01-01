@@ -9,7 +9,7 @@ bun install
 bun run dev         # http://localhost:5173
 bun run logs        # what happened in the latest session on the dev server
 bun run test        # the vote, the teams, each game at each level played by scripted players, tilting, the log, in 15 seconds
-bun run test:tabs   # players in real browsers, some of them phones, in three minutes
+bun run test:tabs   # players in real browsers, some of them phones, in a few minutes
 bun run build       # type check and production build, in dist/
 ```
 
@@ -71,7 +71,7 @@ While the game runs on the dev server, each page reports to it, and the server w
 - **Games:** votes, the winner and whether a tie was broken, the start of a round and its level, who has which job, what set the players back, the time at the end, or how many asked to go back. Also what each player holds the game with, and why a phone can't tilt.
 - **Errors:** uncaught ones, and the one that stopped the game.
 - **Dev server:** lost and reached again. A page keeps its events meanwhile and sends them later with their original times, so a dropped tunnel reads "lost the dev server" and a closed page reads "page closed". Vite loads the page again once the server is back, and the log says which page it was before. A page that is closed while the server is gone can't say so: it is listed as "never said it closed".
-- **Every 5 seconds in a room:** frames per second and the worst frame, the round trip to the relay, and how often and how far the match moved the ball, the ship or the blocks from where the page had guessed them. Cheetah doesn't count that, so `devlog/corrections.ts` measures it. Corrections that run together count as one.
+- **Every 5 seconds in a room:** frames per second and the worst frame, the round trip to the relay, and how often and how far the match moved what the players move together from where the page had guessed them. Cheetah doesn't count that, so `devlog/corrections.ts` measures it. Corrections that run together count as one.
 
 Each page has a random id, and pages in a room share its code. The log has no IP addresses and no full user agent. Times are by the server's clock.
 

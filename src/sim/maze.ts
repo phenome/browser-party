@@ -1,5 +1,5 @@
 import { Vec2, type f32, type i32 } from "@purrnet/cheetah";
-import { Dice, HARDEST } from "./dice.ts";
+import { Dice } from "./dice.ts";
 
 /** The board goes from -HALF to HALF in x and z. */
 export const HALF = 6;
@@ -29,7 +29,7 @@ export class Maze {
   below: boolean[] = [];
 
   build(seed: i32, level: i32): void {
-    const hard: i32 = Math.min(level, HARDEST) - 1;
+    const hard: i32 = Dice.hard(level);
     this.dice.seed = seed;
     // For each level, the cells across and how many of all cells have a hole.
     this.across = [3, 3, 4, 4, 4, 5, 5, 5, 5, 5][hard]!;

@@ -1,20 +1,12 @@
 // A beam of light and what it does where it lands. All of it is a few flat pictures added to what is behind them, which a
 // phone draws easily, and nothing is done to the finished picture.
 import {
-  AdditiveBlending, CanvasTexture, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
+  AdditiveBlending, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3,
   type Camera, type ColorRepresentation, type Texture,
 } from "three/webgpu";
+import { drawn } from "./toys.ts";
 
 type Draw = CanvasRenderingContext2D;
-function drawn(width: number, height: number, draw: (on: Draw) => void): Texture {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext("2d")!);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-}
 const fill = (on: Draw, by: CanvasGradient, stops: readonly (readonly [number, number])[]) => {
   for (const [at, strength] of stops) by.addColorStop(at, `rgba(255,255,255,${strength})`);
   on.fillStyle = by;

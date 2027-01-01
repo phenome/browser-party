@@ -10,10 +10,10 @@ export const TOWER = 4;
 export const CRANE = 0;
 export const LOWER = 1;
 
-/** How far the crane goes to each side, its speed, and how quickly the heavy thing follows the players, per second. */
+/** How far the crane goes to each side, and how far beyond the middle of the tower's top, if that is further. */
 export const REACH = 2.8;
-/** And how far beyond the middle of the tower's top, if that is further. */
 const BEYOND = 0.3;
+/** Its speed, and how quickly the heavy thing follows the players, per second. */
 const SPEED = 2.3;
 const FOLLOW = 3;
 /** The part of that speed that is left when the block is right above the tower, for aiming. */
@@ -33,9 +33,11 @@ const BESIDE = 0.3;
 const RUB = 7;
 const STILL = 0.7;
 const SET_TICKS = 9;
-/** A block whose middle is further out than this slides off the edge if they go on lowering it for so long. */
-const EDGE = 0.96;
+/** A block whose middle is further out than this slides off the edge if they go on lowering it for so long. After the
+ * first few of those ticks the players are warned. */
+export const EDGE = 0.96;
 export const SLIP_TICKS = 40;
+export const SLIPPING = 8;
 /** How long the crane takes for the next block, a tower to tip over, and how long the last block has to stand. */
 export const FETCH_TICKS = 70;
 export const TIP_TICKS = 85;
@@ -109,7 +111,7 @@ export class Tower extends Round {
     this.sway(wind, dt);
 
     const pressed = this.pressed(LOWER);
-    const carrying = this.fetch === 0 && this.tipping === 0 && this.xs.length < this.blocks.count;
+    const carrying = Tower.carries(this.fetch, this.tipping, this.xs.length, this.blocks);
     const pull = carrying ? pressed * DOWN - (1 - pressed) * UP : -3;
     this.winch += (pull - this.winch) * WINCH * dt;
     this.rope += this.winch * dt;
@@ -215,6 +217,11 @@ export class Tower extends Round {
     this.fetch = FETCH_TICKS;
     this.setbacks++;
     Match.send(Happened, { what: News.Setback, game: TOWER, value: this.setbacks });
+  }
+
+  /** Whether a block hangs on the hook. */
+  static carries(fetch: i32, tipping: i32, built: i32, blocks: Blocks): boolean {
+    return fetch === 0 && tipping === 0 && built < blocks.count;
   }
 
   /** Whether the tower is made fast at its top now. The last block has to stand by itself. */

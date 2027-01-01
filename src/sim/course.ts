@@ -1,5 +1,5 @@
 import { Vec2, type f32, type i32 } from "@purrnet/cheetah";
-import { Dice, HARDEST } from "./dice.ts";
+import { Dice } from "./dice.ts";
 
 /** The world starts at FIRST_X, and goes up to TOP. Its ground is at y = 0. */
 export const FIRST_X = -1;
@@ -29,7 +29,7 @@ export class Course {
   lastX = 0;
 
   build(seed: i32, level: i32): void {
-    const hard: i32 = Math.min(level, HARDEST) - 1;
+    const hard: i32 = Dice.hard(level);
     this.dice.seed = seed;
     this.blocks.length = 0;
     this.swings.length = 0;

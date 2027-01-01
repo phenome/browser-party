@@ -1,21 +1,20 @@
 // Draws Mirror Relay.
 import {
-  CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial,
-  PointLight, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
+  CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PointLight, SphereGeometry, TorusGeometry, Vector2, Vector3, type Texture,
 } from "three/webgpu";
 import { TEAM_COLORS } from "../seats.ts";
 import { DARK_TICKS, FIRST, SECOND, WAKE_TICKS, type Mirrors } from "../sim/mirrors.ts";
-import { EDGE_X, EDGE_Z, End, FIRST_HALF, Rays, STEPS } from "../sim/rays.ts";
+import { Board, EDGE_X, EDGE_Z, End, FIRST_HALF, STEPS } from "../sim/rays.ts";
 import { Flare, Light } from "../view/light.ts";
-import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
+import { aim, blockShape, clearAway, Confetti, drawn, floor, FREE, glossy, litScene, paint, PAINT, Toy, upTo1, WOODEN, type Insets } from "../view/toys.ts";
 import type { Push, Sight, View } from "./game.ts";
-import { Board } from "./mirrors.ts";
+import { LitBoard } from "./mirrors.ts";
 import { Rises } from "./rises.ts";
 
 /** How high the light is, and the walls that stop it. */
 const HIGH = 1.1, WALL = 1.3;
 const WIDE = EDGE_X / STEPS, DEEP = EDGE_Z / STEPS;
-const FREE = "#d7def5";
 /** Half of the arrows' arc around a mirror, in radians, and how far away it is. */
 const ARC = 0.62, AWAY = 1.42;
 const ASLEEP = new Color("#4b9a84"), AWAKE = new Color("#b6f01e");
@@ -25,21 +24,20 @@ const BEADS = 20;
 const FOOT = new CylinderGeometry(0.3, 0.36, 0.14, 20);
 
 /** Silver with two streaks of light. */
-function silver(): CanvasTexture {
-  const canvas = document.createElement("canvas"), size = canvas.width = canvas.height = 128, draw = canvas.getContext("2d")!;
-  const sheen = draw.createLinearGradient(0, 0, size, size);
-  for (const [at, color] of [[0, "#8fa9d6"], [0.5, "#dfe9fb"], [1, "#7d96c8"]] as const) sheen.addColorStop(at, color);
-  draw.fillStyle = sheen;
-  draw.fillRect(0, 0, size, size);
-  draw.fillStyle = "#ffffffb0";
-  for (const [from, wide] of [[30, 20], [62, 8]] as const) {
-    draw.beginPath();
-    for (const [x, y] of [[from, 0], [from + wide, 0], [from + wide - 44 + 60, size], [from - 44 + 60, size]] as const) draw.lineTo(x, y);
-    draw.fill();
-  }
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
+function silver(): Texture {
+  const size = 128;
+  return drawn(size, size, draw => {
+    const sheen = draw.createLinearGradient(0, 0, size, size);
+    for (const [at, color] of [[0, "#8fa9d6"], [0.5, "#dfe9fb"], [1, "#7d96c8"]] as const) sheen.addColorStop(at, color);
+    draw.fillStyle = sheen;
+    draw.fillRect(0, 0, size, size);
+    draw.fillStyle = "#ffffffb0";
+    for (const [from, wide] of [[30, 20], [62, 8]] as const) {
+      draw.beginPath();
+      for (const [x, y] of [[from, 0], [from + wide, 0], [from + wide - 44 + 60, size], [from - 44 + 60, size]] as const) draw.lineTo(x, y);
+      draw.fill();
+    }
+  });
 }
 
 /** A crystal with six sides, as wide as 1 to each side of its middle, and one of them to the viewer. */
@@ -49,9 +47,9 @@ function gem(): LatheGeometry {
   return shape;
 }
 
-const smooth = (part: number) => { const t = Math.max(0, Math.min(1, part)); return t * t * (3 - 2 * t); };
+const smooth = (part: number) => { const t = upTo1(part); return t * t * (3 - 2 * t); };
 /** From 0 to 1 and a bit beyond on the way, like something that pops up. */
-const pop = (part: number) => { const t = Math.max(0, Math.min(1, part)) - 1; return 1 + 2.7 * t ** 3 + 1.7 * t ** 2; };
+const pop = (part: number) => { const t = upTo1(part) - 1; return 1 + 2.7 * t ** 3 + 1.7 * t ** 2; };
 
 /** A round mirror on its stand, and the arrows that show where its team sends the light. */
 class Glass extends Group {
@@ -117,7 +115,7 @@ export class MirrorsView implements View<Mirrors> {
   readonly #lit = litScene(9.5, [-5, 15, 7]);
   readonly scene = this.#lit.scene;
   readonly camera = this.#lit.camera;
-  readonly #board = new Board();
+  readonly #board = new LitBoard();
   /** What belongs to this crystal's board, and what is left of the last one's. */
   #map = new Group();
   #old = new Group();
@@ -153,9 +151,6 @@ export class MirrorsView implements View<Mirrors> {
   #reach = 0;
 
   constructor() {
-    const floor = new Mesh(new CylinderGeometry(34, 34, 0.4, 48), new MeshLambertMaterial({ color: "#07276e" }));
-    floor.position.y = -1.3;
-    floor.receiveShadow = true;
     const frame = new Toy(), thick = 0.6;
     frame.block(WIDE * 2 + 0.4, 0.6, DEEP * 2 + 0.4, PAINT.ink, [0, -0.42, 0], 0.1);
     for (const side of [-1, 1]) {
@@ -171,7 +166,7 @@ export class MirrorsView implements View<Mirrors> {
     }
     tiles.receiveShadow = true;
     tiles.frustumCulled = false;
-    this.scene.add(floor, frame.mesh({ material: WOODEN }), tiles);
+    this.scene.add(floor(34, -1.3), frame.mesh({ material: WOODEN }), tiles);
 
     const lamp = new Toy();
     lamp.block(1.3, 0.3, 1.3, PAINT.wood, [0, 0.15, 0]);
@@ -282,7 +277,7 @@ export class MirrorsView implements View<Mirrors> {
 
   show({ round, pushes, now, seconds }: Sight<Mirrors>): void {
     const dark = !!round && round.cheer > 0 && round.cheer <= DARK_TICKS, celebrates = !!round && (round.done || round.cheer > DARK_TICKS);
-    this.#build(round?.seed ?? 11, round?.level ?? 2, round?.board ?? 0, dark);
+    this.#build(round?.seed ?? 11, round?.level ?? 2, round?.nth ?? 0, dark);
     const { map, beam } = this.#board, ticks = round?.ticks ?? 0;
     /** How far the change from the last board to this one is. */
     const part = dark ? 1 - round.cheer / DARK_TICKS : 1;
@@ -299,8 +294,8 @@ export class MirrorsView implements View<Mirrors> {
     const one = map.first(), two = map.second(), lamp = map.lamp();
     const push = (control: number, way: (by: Push) => number) => pushes[control] && !celebrates ? way(pushes[control]) : 0;
     const wants = round && !dark && !celebrates && !beam.caught ? 0.5 + Math.sin(now * 5) * 0.5 : 0;
-    this.#mirrors[FIRST].show(one.x, one.y, FIRST_HALF, Rays.facing(one, lamp, Rays.wayFirst(first)), push(FIRST, by => by.x), 0, 0, false, 1);
-    this.#mirrors[SECOND].show(x, z, map.secondHalf, Rays.facing(two, one, Rays.waySecond(second, map.side)), push(SECOND, by => by.y), wants,
+    this.#mirrors[FIRST].show(one.x, one.y, FIRST_HALF, Board.facing(one, lamp, Board.wayFirst(first)), push(FIRST, by => by.x), 0, 0, false, 1);
+    this.#mirrors[SECOND].show(x, z, map.secondHalf, Board.facing(two, one, Board.waySecond(second, map.side)), push(SECOND, by => by.y), wants,
       map.side * Math.PI / 2, map.side < 0, dark ? smooth((part - 0.8) / 0.2) : 1);
     this.#lamp.position.set(lamp.x, 0, lamp.y);
 
@@ -333,7 +328,7 @@ export class MirrorsView implements View<Mirrors> {
 
   /** Without light on it, dots show where the second mirror would send it, so that its team can aim already. */
   #pointAhead(second: number, there: boolean): void {
-    const { map } = this.#board, from = map.second(), way = Rays.waySecond(second, map.side);
+    const { map } = this.#board, from = map.second(), way = Board.waySecond(second, map.side);
     let free = there;
     this.#guide.forEach((mesh, i) => {
       const far = 1.75 + i * 0.42, x = from.x + way.x * far, z = from.y + way.y * far;
@@ -394,7 +389,6 @@ export class MirrorsView implements View<Mirrors> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     aim(this.camera, [0, 0, 0.5], card ? [2, 11, 8.5] : [0, 13, 8.2], card ? 14.5 : 14.3, card ? 14.6 : 13.9, width, height, insets);
   }
 }

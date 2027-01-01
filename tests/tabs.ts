@@ -682,13 +682,6 @@ async function languages(): Promise<void> {
   }
 }
 
-/** While there are fewer games, copies of their cards stand in for six. Returns how many were there. */
-const sixCards = (tab: Tab) => tab.page.evaluate(() => {
-  const list = document.querySelector("#cards")!, all = [...list.children];
-  for (let i = 0; list.children.length < 6; i++) list.append(Object.assign(all[i]!.cloneNode(true), { ariaPressed: "true" }));
-  return all.length;
-});
-
 /** Fails unless each card can be seen whole, with its picture and words, if need be after scrolling a list that says it has more. */
 async function cardsFit(tab: Tab, name: string): Promise<void> {
   const wrong = await tab.page.evaluate(() => {
@@ -772,9 +765,6 @@ async function layout(phone: boolean, t: Words = en): Promise<void> {
     await tab.waitForPanel(new RegExp(t.room.start.replace("?", "\\?")));
     assert.equal(await tab.page.title(), t.title);
     await check("cards-alone", inVote);
-    const few = await sixCards(tab);
-    await check("cards-six", inVote);
-    await tab.page.locator(".card").evaluateAll((all, few) => all.slice(few).forEach(copy => copy.remove()), few);
     await tab.press(phone ? t.room.share : t.room.copy);
     await tab.waitForPanel(new RegExp(t.room.count(1, 8)), 60_000);
     forgetTries(tab);
@@ -817,11 +807,9 @@ async function webgl(): Promise<void> {
     assert.match(await tab.page.evaluate(() => window.game.stage.graphics), /^WebGL 2/);
     await until(async () => await tab.page.locator(".card img").count() === 0, 5000, async () => "the pictures to go");
     assert(await tab.picture(shot("no-pictures") as string | undefined) > 300, "a card without its picture shows nothing");
-    const few = await sixCards(tab);
     await tab.page.waitForTimeout(300);
     await fits(tab, "no pictures", "#title, #mute, .card, #vote #room");
     await cardsFit(tab, "no pictures");
-    await tab.page.locator(".card").evaluateAll((all, few) => all.slice(few).forEach(copy => copy.remove()), few);
     tab.errors.length = 0; // Chromium's own words about the pictures
     await vote(tab, MARBLE);
     await playing(tab, MARBLE);

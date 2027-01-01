@@ -1,8 +1,8 @@
 // The one style everything is built in, the same as on the cards: chunky rounded toys of light wood and painted plastic,
 // in warm light on deep navy.
 import {
-  BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, HemisphereLight, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera,
-  MeshStandardNodeMaterial, Scene, type ColorRepresentation, type Material,
+  BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Float32BufferAttribute, Group, HemisphereLight, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera,
+  MeshStandardNodeMaterial, Scene, SRGBColorSpace, type ColorRepresentation, type Material, type Texture,
 } from "three/webgpu";
 import { positionLocal, sin, vertexColor } from "three/tsl";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -13,6 +13,11 @@ export const PAINT = {
   wood: "#f2c48f", oak: "#c98747", bark: "#8d5a35", cream: "#fff0d8", pink: "#f0237f", cyan: "#1fb6dd", lime: "#a9d420",
   bulb: "#ffd76a", rock: "#d98a62", clay: "#c4744e", steel: "#8f8a88", slate: "#3b4358", glass: "#1c4a63", navy: "#12357c", ink: "#141d45",
 } as const;
+
+/** What a team moves while nobody holds it, and other things that nobody has reached yet. */
+export const FREE = "#d7def5";
+
+export const upTo1 = (n: number) => Math.max(0, Math.min(1, n));
 
 /** One material for every painted part, so that a whole toy is one draw call. */
 const painted = new MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
@@ -72,6 +77,30 @@ export function paint(material: MeshStandardMaterial, color: ColorRepresentation
   material.emissiveIntensity = glow;
 }
 
+/** The lime arrow over a place to go to. It points down. */
+export function beacon(wide: number, high: number): Mesh {
+  return new Mesh(new ConeGeometry(wide, high, 4).rotateX(Math.PI), glossy(PAINT.lime, 0.6));
+}
+
+/** The round navy floor far under a board, `y` high in its middle. */
+export function floor(radius: number, y: number): Mesh {
+  const mesh = new Mesh(new CylinderGeometry(radius, radius, 0.4, 48), new MeshLambertMaterial({ color: "#07276e" }));
+  mesh.position.y = y;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** A picture that the page draws by itself. */
+export function drawn(width: number, height: number, draw: (on: CanvasRenderingContext2D) => void): Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext("2d")!);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 /** Takes what was built for the last map off the scene and frees it. The materials stay, since others use them. */
 export function clearAway(group: Group): void {
   group.traverse(one => { if (one instanceof Mesh) one.geometry.dispose(); });
@@ -82,10 +111,9 @@ export function clearAway(group: Group): void {
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** A scene with the usual light. `reach` is how far from `sun`'s target shadows go. */
+/** A scene with the usual light, and without a background, which stage.ts gives it. `reach` is how far from `sun`'s target shadows go. */
 export function litScene(reach: number, from: readonly [number, number, number], detail = 1024): { scene: Scene; camera: PerspectiveCamera; sun: DirectionalLight } {
   const scene = new Scene();
-  scene.background = new Color(NIGHT);
   scene.add(new HemisphereLight("#cfdcff", "#4a3c78", 1.5));
   const sun = new DirectionalLight("#ffe0b5", 3);
   sun.position.set(...from);

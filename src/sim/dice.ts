@@ -17,4 +17,7 @@ export class Dice {
     this.seed = this.seed * 17364 % DICE_SIDES; // stays below 2^31
     return this.seed % sides;
   }
+
+  /** How hard a level is, from 0 to one less than HARDEST. */
+  static hard(level: i32): i32 { return Math.min(level, HARDEST) - 1; }
 }

@@ -5,9 +5,9 @@ export type Happening =
   /** The vote ended for `game`. `value` is 1 if a tiebreak chose it. */
   | "chosen"
   | "started"
-  /** The marble fell in a hole, or the ship crashed. `value` counts them. */
+  /** Something went wrong: a fall, a crash or a block that slipped off. `value` counts them. */
   | "setback"
-  /** A checkpoint, a safe pad or a picture was reached. `value` counts them. */
+  /** One more part of the level is done: a checkpoint, a picture, a block or a crystal. `value` counts them. */
   | "progress"
   /** `value` is the time in ticks. */
   | "finished"

@@ -63,7 +63,7 @@ test("the clamp reaches from the mast to the tower, whenever the player came", (
   const reach = (change: Partial<Tower>[]) => {
     const { view, show } = showing(standing());
     for (const one of change) show(one, 2);
-    const box = new Box3().setFromObject(view.scene.getObjectByName("5 1 2")!);
+    const box = new Box3().setFromObject(view.scene.getObjectByName("clamp")!);
     return [box.min.x, box.max.x];
   };
   const there = reach([{}, { fetch: 60 }, { fetch: 20 }, { fetch: 0, fast: 2 }]), late = reach([{ fetch: 0, fast: 2 }]);

@@ -42,6 +42,13 @@ async function load(game: Game): Promise<View<Round>> {
   }
 }
 
+const night = new Color(NIGHT);
+/** A round has the navy of the page behind it. A card's picture is drawn over the backdrop. */
+function fit(view: View<Round>, width: number, height: number, insets: Insets, card: boolean): void {
+  view.scene.background = card ? null : night;
+  view.fit(width, height, insets, card);
+}
+
 /** Opens the graphics card, or throws a `Problem`. `onProblem` hears what goes wrong with it later. */
 export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: Problem) => void): Promise<Stage> {
   let renderer: WebGPURenderer;
@@ -57,7 +64,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
   }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  renderer.setClearColor(new Color(NIGHT));
+  renderer.setClearColor(night);
   renderer.autoClear = false;
 
   /** A game that was asked for. It has no view while it loads, and `drawn` is whether it was drawn before. */
@@ -67,7 +74,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
     const slot: NonNullable<ReturnType<typeof slots.get>> = {};
     slots.set(game, slot);
     void load(game).then(async view => {
-      view.fit(300, 200, NO_INSETS, true);
+      fit(view, 300, 200, NO_INSETS, true);
       view.show({ round: undefined, pushes: [], now: 0, seconds: 0 });
       await renderer.compileAsync(view.scene, view.camera);
       slot.view = view;
@@ -125,7 +132,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
         return false;
       }
       const { view } = slot;
-      view.fit(width, height, insets, false);
+      fit(view, width, height, insets, false);
       view.show({ round, pushes, now, seconds });
       clear();
       draw(view.scene, view.camera, 0, 0, width, height);
@@ -148,7 +155,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
         if (!slots.has(game)) need(game);
         const view = slots.get(game)?.view;
         if (!view) continue;
-        view.fit(box.width, box.height, NO_INSETS, true);
+        fit(view, box.width, box.height, NO_INSETS, true);
         view.show({ round: undefined, pushes: [], now, seconds });
         draw(view.scene, view.camera, box.left, box.top, box.width, box.height, from, to);
       }
@@ -159,7 +166,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
 /** A few dark blocks that barely move behind the cards, so that they leave the eye to the pictures. */
 function backdrop(): { scene: Scene; camera: PerspectiveCamera; move: (now: number, aspect: number) => void } {
   const scene = new Scene(), camera = new PerspectiveCamera(40, 1, 0.1, 60);
-  scene.background = new Color(NIGHT);
+  scene.background = night;
   scene.add(new HemisphereLight("#ffffff", "#8090c0", 1.6));
   camera.position.z = 14;
   const shape = blockShape(1, 1, 1, 0.2), material = new MeshStandardMaterial({ color: "#0b2c70", roughness: 1 });

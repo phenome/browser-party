@@ -1,7 +1,7 @@
 import { after, Events, Match, on, simulate, Vec3, type i32 } from "@purrnet/cheetah";
-import { HARDEST } from "./dice.ts";
+import { Dice, HARDEST } from "./dice.ts";
 import { Party } from "./party.ts";
-import { Beam, End, MOST_TURN, Rays } from "./rays.ts";
+import { Beam, Board, End, MOST_TURN } from "./rays.ts";
 import { Begin, Happened, News, Round } from "./round.ts";
 
 /** This game's number. */
@@ -26,7 +26,7 @@ export const DARK_TICKS = 50;
 
 /** Mirror Relay: the two mirrors, and the light they send on. */
 export class Mirrors extends Round {
-  map = new Rays();
+  map = new Board();
   beam = new Beam();
   /** Where each mirror sends the light: radians to the right of straight forward, and forward of straight to the side. */
   first = 0;
@@ -39,7 +39,7 @@ export class Mirrors extends Round {
   /** Ticks left of the celebration and the change to the next board. */
   cheer: i32 = 0;
   /** Which crystal the board is for. `progress` counts those that are awake, so it is one ahead while one celebrates. */
-  board: i32 = 0;
+  nth: i32 = 0;
 
   @on(Events.Started) static offer() {
     Party.games.push(MIRRORS);
@@ -47,7 +47,7 @@ export class Mirrors extends Round {
 
   @on(Begin) static begin(e: Begin) {
     if (e.game !== MIRRORS) return;
-    const map = new Rays();
+    const map = new Board();
     map.build(e.seed, e.level, 0);
     Mirrors.spawn({ game: MIRRORS, level: e.level, seed: e.seed, map, first: map.startFirst, second: map.startSecond });
   }
@@ -65,15 +65,15 @@ export class Mirrors extends Round {
         this.done = true;
         return;
       }
-      this.board = this.progress;
-      this.map.build(this.seed, this.level, this.board);
+      this.nth = this.progress;
+      this.map.build(this.seed, this.level, this.nth);
       this.first = this.map.startFirst;
       this.second = this.map.startSecond;
       return;
     }
     const dt = Match.deltaTime;
     this.beam.shine(this.map, this.first, this.second, this.ticks);
-    const slowest = SLOWEST + (SLOWEST_HARD - SLOWEST) * (Math.min(this.level, HARDEST) - 1) / (HARDEST - 1);
+    const slowest = SLOWEST + (SLOWEST_HARD - SLOWEST) * Dice.hard(this.level) / (HARDEST - 1);
     this.firstSpeed += (Mirrors.eased(this.sideways(FIRST)) - this.firstSpeed) * FOLLOW * dt;
     this.secondSpeed += (Mirrors.eased(this.forward(SECOND)) - this.secondSpeed) * FOLLOW * dt;
     this.first = Mirrors.kept(this.first + this.firstSpeed * SPEED * Mirrors.care(this.first - this.map.aimFirst(), slowest) * dt);

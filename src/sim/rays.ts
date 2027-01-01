@@ -1,5 +1,5 @@
 import { Vec2, type f32, type i32 } from "@purrnet/cheetah";
-import { Dice, HARDEST } from "./dice.ts";
+import { Dice } from "./dice.ts";
 
 /** The map is laid out in whole steps, this many to a unit, so that the match and each page place everything alike. */
 export const STEPS = 5;
@@ -13,9 +13,9 @@ const ROW = 25;
 const THICK = 3;
 /** What is kept free around a crystal, and around a mirror. */
 const CRYSTAL_ROOM = 5;
+const MIRROR_ROOM = 8;
 /** Half of a square around the largest crystal. */
 const CRYSTAL_HALF = 4;
-const MIRROR_ROOM = 8;
 /** Where the fixed mirror's glass is, and half of its length. */
 const FIXED_X = 27;
 const FIXED_HALF = 7;
@@ -36,7 +36,7 @@ export enum End { Edge, Wall, Back, Crystal }
  * The second one is at one side and sends it to the other. So a push to the right moves the light to the right, and a
  * push forward moves it forward, whichever way the glass has to turn for that.
  */
-export class Rays {
+export class Board {
   dice = new Dice();
   /** How many crystals the level has. */
   crystals: i32 = 4;
@@ -64,7 +64,7 @@ export class Rays {
 
   /** The board for the crystal `nth`, from 0. Each one follows from those before it. */
   build(seed: i32, level: i32, nth: i32): void {
-    const hard: i32 = Math.min(level, HARDEST) - 1;
+    const hard: i32 = Dice.hard(level);
     this.dice.seed = seed;
     // A level has one more crystal than the last, or more of them that are unlike the plain ones.
     this.crystals = [4, 5, 5, 6, 6, 7, 8, 8, 9, 10][hard]!;
@@ -90,8 +90,8 @@ export class Rays {
       for (let wall: i32 = 0; wall < walls; wall++) this.narrow(room);
       const offFirst: i32 = this.dice.roll(100);
       const offSecond: i32 = this.dice.roll(100);
-      this.startFirst = Rays.start(this.aimFirst(), offFirst, hard);
-      this.startSecond = Rays.start(this.aimSecond(), offSecond, hard);
+      this.startFirst = Board.start(this.aimFirst(), offFirst, hard);
+      this.startSecond = Board.start(this.aimSecond(), offSecond, hard);
     }
   }
 
@@ -112,7 +112,7 @@ export class Rays {
     if (far < 25 || up * 6 > far * 7) return false;
     const toFirstX: i32 = this.firstX - this.secondX;
     const toFirstZ: i32 = ROW - this.secondZ;
-    if (!Rays.wellApart(toFirstX, toFirstZ, this.targetX() - this.secondX, this.crystalZ - this.secondZ)) return false;
+    if (!Board.wellApart(toFirstX, toFirstZ, this.targetX() - this.secondX, this.crystalZ - this.secondZ)) return false;
     if (this.fixed) {
       const part: i32 = (this.crystalZ - this.secondZ) * Math.abs(way * FIXED_X - this.secondX);
       this.fixedZ = this.secondZ + Math.trunc(part / far);
@@ -128,8 +128,8 @@ export class Rays {
     const top: i32 = this.crystalZ - this.track - space;
     const right: i32 = this.crystalX + space;
     const bottom: i32 = this.crystalZ + this.track + space;
-    if (Rays.crosses(this.firstX, ROW, this.secondX, this.secondZ, left, top, right, bottom)) return false;
-    if (this.fixed && Rays.crosses(this.secondX, this.secondZ, way * FIXED_X, this.fixedZ, left, top, right, bottom)) return false;
+    if (Board.crosses(this.firstX, ROW, this.secondX, this.secondZ, left, top, right, bottom)) return false;
+    if (this.fixed && Board.crosses(this.secondX, this.secondZ, way * FIXED_X, this.fixedZ, left, top, right, bottom)) return false;
     if (!this.screenFirst()) return false;
     return !this.fixed || this.screenSecond();
   }
@@ -201,10 +201,10 @@ export class Rays {
   /** Puts a wall there, if it leaves that much room beside the light's way and some around everything else. */
   wall(left: i32, top: i32, right: i32, bottom: i32, room: i32): boolean {
     if (this.onWay(left - room, top - room, right + room, bottom + room)) return false;
-    if (Rays.touches(left, top, right, bottom, this.firstX, ROW, 9, 9)) return false;
-    if (Rays.touches(left, top, right, bottom, this.secondX, this.secondZ, MIRROR_ROOM, MIRROR_ROOM)) return false;
-    if (Rays.touches(left, top, right, bottom, this.crystalX, this.crystalZ, CRYSTAL_ROOM + 1, CRYSTAL_ROOM + 1 + this.track)) return false;
-    if (this.fixed && Rays.touches(left, top, right, bottom, -this.side * FIXED_X, this.fixedZ, 5, FIXED_HALF + 2)) return false;
+    if (Board.touches(left, top, right, bottom, this.firstX, ROW, 9, 9)) return false;
+    if (Board.touches(left, top, right, bottom, this.secondX, this.secondZ, MIRROR_ROOM, MIRROR_ROOM)) return false;
+    if (Board.touches(left, top, right, bottom, this.crystalX, this.crystalZ, CRYSTAL_ROOM + 1, CRYSTAL_ROOM + 1 + this.track)) return false;
+    if (this.fixed && Board.touches(left, top, right, bottom, -this.side * FIXED_X, this.fixedZ, 5, FIXED_HALF + 2)) return false;
     for (let i: i32 = 0; i < this.walls.length; i += 4) {
       if (left < this.walls[i + 2]! + 2 && right > this.walls[i]! - 2 && top < this.walls[i + 3]! + 2 && bottom > this.walls[i + 1]! - 2) return false;
     }
@@ -217,14 +217,14 @@ export class Rays {
 
   /** Whether the light goes through this box on its way to the crystal, wherever on its track that is. */
   onWay(left: i32, top: i32, right: i32, bottom: i32): boolean {
-    if (Rays.crosses(this.firstX, ROW, this.secondX, this.secondZ, left, top, right, bottom)) return true;
+    if (Board.crosses(this.firstX, ROW, this.secondX, this.secondZ, left, top, right, bottom)) return true;
     if (this.fixed) {
       const x: i32 = -this.side * FIXED_X;
-      return Rays.crosses(this.secondX, this.secondZ, x, this.fixedZ, left, top, right, bottom)
-        || Rays.crosses(x, this.fixedZ, this.crystalX, this.crystalZ, left, top, right, bottom);
+      return Board.crosses(this.secondX, this.secondZ, x, this.fixedZ, left, top, right, bottom)
+        || Board.crosses(x, this.fixedZ, this.crystalX, this.crystalZ, left, top, right, bottom);
     }
     for (let at: i32 = -this.track; at <= this.track; at += 3) {
-      if (Rays.crosses(this.secondX, this.secondZ, this.crystalX, this.crystalZ + at, left, top, right, bottom)) return true;
+      if (Board.crosses(this.secondX, this.secondZ, this.crystalX, this.crystalZ + at, left, top, right, bottom)) return true;
     }
     return false;
   }
@@ -305,15 +305,15 @@ export class Beam {
   off = 0;
 
   /** `first` and `second` are where the mirrors send the light, and `ticks` say where the crystal is. */
-  shine(map: Rays, first: number, second: number, ticks: number): void {
+  shine(map: Board, first: number, second: number, ticks: number): void {
     const lamp = map.lamp();
     const one = map.first();
     const two = map.second();
     const three = map.third();
     const crystal = map.crystal(ticks);
     const target = new Vec2(map.targetX() / STEPS, crystal.y);
-    const faceOne = Rays.facing(one, lamp, Rays.wayFirst(first));
-    const faceTwo = Rays.facing(two, one, Rays.waySecond(second, map.side));
+    const faceOne = Board.facing(one, lamp, Board.wayFirst(first));
+    const faceTwo = Board.facing(two, one, Board.waySecond(second, map.side));
     const faceThree = new Vec2(map.side, 0);
     this.points.length = 0;
     this.add(lamp);
@@ -321,9 +321,9 @@ export class Beam {
     this.end = End.Edge;
     this.caught = false;
     this.near = FAR;
-    this.off = Beam.between(Rays.waySecond(second, map.side), target.sub(two)) * map.side;
+    this.off = Beam.between(Board.waySecond(second, map.side), target.sub(two)) * map.side;
     let at = one;
-    let way = Rays.wayFirst(first);
+    let way = Board.wayFirst(first);
     let left: i32 = 1; // the mirror it comes from
     for (let leg: i32 = 0; leg < 5; leg++) {
       let far = Beam.toEdge(at, way);

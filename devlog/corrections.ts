@@ -8,7 +8,7 @@ const APART_TICKS = 12;
 const MOST_WAITING = 100;
 
 /**
- * Measures how often and how far the match moved the shared object of a round (the ball, the ship, the sculpture) from
+ * Measures how often and how far the match moved what everybody moves together in a round (see `Round.point`) from
  * where this page had guessed it. The match reports where the object is ten times a second: once as the page guesses the
  * tick, and once more when everyone agrees on it. Corrections that run into each other count as one.
  */

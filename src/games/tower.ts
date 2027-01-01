@@ -1,20 +1,19 @@
 import picture from "../art/tower.webp";
 import { Blocks } from "../sim/blocks.ts";
-import { Tower, TOWER } from "../sim/tower.ts";
+import { SLIPPING, Tower, TOWER } from "../sim/tower.ts";
 import { t } from "../words/index.ts";
+import { Change } from "./change.ts";
 import type { Game } from "./game.ts";
 
 const words = t.tower;
 
 let made = new Blocks();
-let madeFor = "";
+const change = new Change();
 /** The same blocks as the match has. What the page gets of a round has no methods. */
 export function blocksOf(seed: number, level: number): Blocks {
-  const name = `${seed} ${level}`;
-  if (name !== madeFor) {
+  if (change.to(seed, level)) {
     made = new Blocks();
     made.build(seed, level);
-    madeFor = name;
   }
   return made;
 }
@@ -36,7 +35,7 @@ export const tower: Game<Tower> = {
   progress: round => {
     const { xs, fast } = round, blocks = blocksOf(round.seed, round.level);
     if (round.tipping > 0) return words.tipping;
-    if (round.slip > 8) return words.slipping;
+    if (round.slip > SLIPPING) return words.slipping;
     if (xs.length === blocks.count) return round.done ? words.stands : words.hold;
     const worst = blocks.worst(xs, fast);
     if (Math.abs(worst) < RISKY || Tower.fastens(xs.length, fast, blocks)) return words.blocks(xs.length, blocks.count);

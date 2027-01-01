@@ -119,21 +119,12 @@
   #result div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
   #result time { font-size: 48px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
 
-  /* A phone upright: the cards are rows. */
+  /* A phone upright: the cards are in two columns. */
   @media (max-width: 640px) {
-    #cards { grid-template-columns: minmax(0, 1fr); gap: 12px; --least: 108px; }
-    .card { flex-direction: row; }
-    .window { flex: none; width: 46%; aspect-ratio: auto; --round: 22px 0 0 22px; }
-    .words { flex: 1; align-content: center; padding: 8px 12px; border-radius: 0 22px 22px 0; }
-    .words b { font-size: 18px; }
-    .hint { font-size: 14px; }
-    /* More than three are in two columns, each with its picture above the name. */
-    #cards:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; --least: 156px; }
-    #cards:has(> :nth-child(4)) .card { flex-direction: column; }
-    #cards:has(> :nth-child(4)) .window { flex: 0 1 auto; width: auto; aspect-ratio: 3 / 2; --round: 22px 22px 0 0; }
-    #cards:has(> :nth-child(4)) .words { flex: 1 0 auto; padding: 4px 10px 6px; border-radius: 0 0 22px 22px; }
-    #cards:has(> :nth-child(4)) .words b { font-size: 16px; line-height: 1.2; }
-    #cards:has(> :nth-child(4)) .hint { font-size: 13px; line-height: 1.2; }
+    #cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; --least: 156px; }
+    .words { align-content: center; padding: 4px 10px 6px; }
+    .words b { font-size: 16px; line-height: 1.2; }
+    .hint { font-size: 13px; line-height: 1.2; }
     #vote header { gap: 8px; }
     h1 { font-size: 21px; }
     #clock { flex: none; width: 40px; height: 40px; }
@@ -144,22 +135,19 @@
     #goal { grid-column: 1 / -1; grid-row: 2; }
     #score { grid-column: 2; justify-self: end; }
   }
-  /* A phone on its side: the words of a round are left and right of it. */
+  /* A phone on its side: the cards are in two rows, each with its picture beside the name, and the words of a round are left
+     and right of it. */
   @media (max-height: 480px) {
     #vote { gap: 8px; }
     #vote header { min-height: 44px; }
     #clock { width: 40px; height: 40px; }
     h1 { font-size: 21px; }
-    #cards { gap: 12px; --least: 0px; }
-    .window { aspect-ratio: auto; height: 108px; }
-    .words { padding: 6px 12px 8px; }
+    #cards { gap: 10px; --least: 96px; }
+    .card { flex-direction: row; }
+    .window { flex: none; width: 40%; aspect-ratio: auto; --round: 22px 0 0 22px; }
+    .words { flex: 1; align-content: center; padding: 6px 10px; border-radius: 0 22px 22px 0; }
     .words b { font-size: 16px; }
     .hint, .votes { font-size: 13px; }
-    /* More than three are in two rows, each with its picture beside the name. */
-    #cards:has(> :nth-child(4)) { gap: 10px; --least: 96px; }
-    #cards:has(> :nth-child(4)) .card { flex-direction: row; }
-    #cards:has(> :nth-child(4)) .window { flex: none; width: 40%; height: auto; --round: 22px 0 0 22px; }
-    #cards:has(> :nth-child(4)) .words { flex: 1; align-content: center; padding: 6px 10px; border-radius: 0 22px 22px 0; }
     #room { padding: 6px 12px; font-size: 13px; }
     #top { right: auto; width: 158px; grid-template-columns: 1fr; justify-items: start; }
     #top #score, #top #goal { text-align: left; grid-column: auto; grid-row: auto; justify-self: start; }

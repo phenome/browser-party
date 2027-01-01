@@ -4,7 +4,7 @@ import {
 } from "three/webgpu";
 import { color, mix, positionLocal, smoothstep } from "three/tsl";
 import { HOLD_TICKS, Sculpture } from "../sim/shadow.ts";
-import { aim, blockShape, Confetti, litScene, NIGHT, PAINT, Toy, type Insets } from "../view/toys.ts";
+import { aim, blockShape, Confetti, litScene, PAINT, Toy, type Insets } from "../view/toys.ts";
 import type { Sight, View } from "./game.ts";
 import { CELL, cells, outline, PICTURE_LIST, type Picture } from "./pictures.ts";
 import { Rises } from "./rises.ts";
@@ -97,7 +97,6 @@ export class ShadowView implements View<Sculpture> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     const wide = width - insets.left - insets.right, tall = height - insets.top - insets.bottom;
     this.#lamp.visible = card || wide > tall;
     // The sculpture stands beside its shadow on a wide screen, and under it on a tall one.

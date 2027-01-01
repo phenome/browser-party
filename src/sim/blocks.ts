@@ -1,5 +1,5 @@
 import type { f32, i32 } from "@purrnet/cheetah";
-import { Dice, HARDEST } from "./dice.ts";
+import { Dice } from "./dice.ts";
 
 /** Half of the plinth that the first block stands on. Its top is at y = 0, and its middle at x = 0. */
 export const PLINTH = 1.5;
@@ -31,7 +31,7 @@ export class Blocks {
   calm = 0;
 
   build(seed: i32, level: i32): void {
-    const hard: i32 = Math.min(level, HARDEST) - 1;
+    const hard: i32 = Dice.hard(level);
     this.dice.seed = seed;
     this.parts.length = 0;
     this.heights.length = 0;

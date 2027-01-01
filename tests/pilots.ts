@@ -10,7 +10,7 @@ import { DOWN, LIFTED, type Robot } from "../src/sim/feet.ts";
 import { Maze } from "../src/sim/maze.ts";
 import { NOWHERE, STRIDE, Trail } from "../src/sim/path.ts";
 import type { Mirrors } from "../src/sim/mirrors.ts";
-import { Beam, Rays } from "../src/sim/rays.ts";
+import { Beam, Board } from "../src/sim/rays.ts";
 import type { Round } from "../src/sim/round.ts";
 import type { Sculpture } from "../src/sim/shadow.ts";
 import type { Tower } from "../src/sim/tower.ts";
@@ -202,8 +202,8 @@ export function towerPilot(ahead = 0): Pilot<Tower> {
 
 /** Mirror Relay: the first mirror's light to the middle of the second, and that one's to the crystal. */
 export function mirrorsPilot(ahead = 0): Pilot<Mirrors> {
-  const map = new Rays(), beam = new Beam();
-  let board = -1;
+  const map = new Board(), beam = new Beam();
+  let nth = -1;
   // A mirror goes on turning until the player sees it, lets go and it has slowed down. Whoever holds a key can only push
   // fully, and without this would swing past the crystal for ever.
   const push = (off: number, speed: number, enough: number) => {
@@ -212,7 +212,7 @@ export function mirrorsPilot(ahead = 0): Pilot<Mirrors> {
   };
   return (see, control) => {
     if (see.cheer > 0) return 0;
-    if (see.board !== board) map.build(see.seed, see.level, board = see.board);
+    if (see.nth !== nth) map.build(see.seed, see.level, nth = see.nth);
     // With both mirrors twice as far off as this, the light can miss a small crystal behind the fixed mirror, and then nobody would move again.
     if (control === 0) return push(map.aimFirst() - see.first, see.firstSpeed, 0.015);
     beam.shine(map, see.first, see.second, see.ticks);

@@ -1,5 +1,5 @@
 import { after, Events, Match, on, Quat, simulate, Vec3, type i32 } from "@purrnet/cheetah";
-import { HARDEST } from "./dice.ts";
+import { Dice, HARDEST } from "./dice.ts";
 import { Party } from "./party.ts";
 import { Begin, Happened, News, Round } from "./round.ts";
 
@@ -138,7 +138,7 @@ export class Sculpture extends Round {
 
   /** From 0 in the first level to 1 in the hardest. */
   static hard(level: i32): number {
-    return (Math.min(level, HARDEST) - 1) / (HARDEST - 1);
+    return Dice.hard(level) / (HARDEST - 1);
   }
   /** Radians from the picture that are close enough. */
   static close(level: i32): number {

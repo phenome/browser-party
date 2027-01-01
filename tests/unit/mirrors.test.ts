@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { Party, Phase, Play } from "./match.ts"; // first, so that the match's files get its stand-ins
 import { CHEER_TICKS, DARK_TICKS, Mirrors, MIRRORS, WAKE_TICKS } from "../../src/sim/mirrors.ts";
-import { Beam, End, MOST_TURN, Rays } from "../../src/sim/rays.ts";
+import { Beam, Board, End, MOST_TURN } from "../../src/sim/rays.ts";
 import { mirrorsPilot, sightOf, type Sight } from "../pilots.ts";
 
 const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -10,9 +10,9 @@ const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const EACH = Number(process.env.SEEDS ?? 1301);
 
 /** Calls `see` with every board of a level, and the moments at which its crystal is in the middle and at both ends of its track. */
-function boards(level: number, each: number, see: (map: Rays, ticks: readonly number[], name: string) => void): void {
+function boards(level: number, each: number, see: (map: Board, ticks: readonly number[], name: string) => void): void {
   for (let seed = 1; seed < 65521; seed += each) {
-    const map = new Rays();
+    const map = new Board();
     for (let nth = 0; nth === 0 || nth < map.crystals; nth++) {
       map.build(seed, level, nth);
       see(map, map.track ? [0, 210, 630] : [0], `seed ${seed}, crystal ${nth}`);
@@ -53,7 +53,7 @@ test("a push to the right moves the light right, and a push forward moves it for
     const play = new Play(2).start(MIRRORS), round = play.round as Mirrors;
     round.map.build(seed, 1, seed % 3);
     Object.assign(round, { first: 0, second: 0 });
-    const way = () => [Rays.wayFirst(round.first).x, Rays.waySecond(round.second, round.map.side).y];
+    const way = () => [Board.wayFirst(round.first).x, Board.waySecond(round.second, round.map.side).y];
     const [x, z] = way() as [number, number];
     play.hold(0, { x: 1 });
     play.hold(1, { y: 1 });
@@ -93,10 +93,10 @@ test("a crystal wakes up after a moment of light, and a short slip only costs a 
   round.second = second;
   expect(round.held).toBeGreaterThan(20);
   play.step(WAKE_TICKS - round.held);
-  expect([round.progress, round.board]).toEqual([1, 0]);
+  expect([round.progress, round.nth]).toEqual([1, 0]);
   // The next one has its own board, where the first mirror is off as well.
   play.step(CHEER_TICKS - DARK_TICKS);
-  expect(round.board).toBe(1);
+  expect(round.nth).toBe(1);
   const held = new Beam();
   held.shine(round.map, round.first, round.second, round.ticks);
   expect(held.end).not.toBe(End.Crystal);

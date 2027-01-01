@@ -1,11 +1,12 @@
-// A game in which one team tilts and the other presses, and someone alone does both: what their hands ask for, and what
+// Wobbly Tower, in which one team tilts and the other presses, and someone alone does both: what their hands ask for, and what
 // the match and the page make of it.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Play } from "./match.ts"; // first, so that the match's files get its stand-ins
-import type { Game } from "../../src/games/game.ts";
+import { tower } from "../../src/games/tower.ts";
 import { Hands } from "../../src/hands.ts";
 import { cardHint, roundHint, tiltProblem } from "../../src/hints.ts";
 import { Jobs } from "../../src/sim/jobs.ts";
+import { CRANE, LOWER, TOWER } from "../../src/sim/tower.ts";
 import { membersOf, pushOn } from "../../src/teams.ts";
 
 const WIDE = 400;
@@ -160,15 +161,14 @@ test("someone with two buttons has a half or an arrow for each", () => {
 });
 
 describe("the match and the page agree", () => {
-  const SIDEWAYS = 0, PRESS = 1;
-  function pushes(play: Play) {
+    function pushes(play: Play) {
     const members = membersOf(play.players.map(({ seat, job, still, x, y, left, right }) => ({ seat, job, still, x, y, left, right, isOwner: false })), {} as never);
-    const match = { x: play.ask("sideways", SIDEWAYS), pressed: play.ask("pressed", PRESS) };
-    expect({ x: pushOn(SIDEWAYS, members).x, pressed: pushOn(PRESS, members).pressed }).toEqual(match);
+    const match = { x: play.ask("sideways", CRANE), pressed: play.ask("pressed", LOWER) };
+    expect({ x: pushOn(CRANE, members).x, pressed: pushOn(LOWER, members).pressed }).toEqual(match);
     return match;
   }
   test("on one player with both", () => {
-    const play = new Play(1).start(0), hands = playing(true, true);
+    const play = new Play(1).start(TOWER), hands = playing(true, true);
     const step = () => { asks(hands); play.hold(0, { ...hands.read(0) }); play.step(); return pushes(play); };
     key("ArrowRight");
     expect(step()).toEqual({ x: 1, pressed: 0 });
@@ -178,7 +178,7 @@ describe("the match and the page agree", () => {
     expect(step()).toEqual({ x: 0, pressed: 1 });
   });
   test("on two teams, of which a part presses", () => {
-    const play = new Play(5).start(0);
+    const play = new Play(5).start(TOWER);
     play.hold(0, { x: 1, right: true });
     play.hold(2, { x: 0.5 });
     play.hold(4, {});
@@ -192,10 +192,9 @@ describe("the match and the page agree", () => {
 });
 
 describe("the hints", () => {
-  const game: Pick<Game, "controls"> = { controls: [{ way: "sideways", name: "Crane" }, { way: "press", name: "Lower" }] };
   test("name both on the card, and both for someone alone", () => {
     for (const [state, means, moves, presses] of [["none", "keys", /arrow/i, /space/i], ["on", "tilt", /tilt/i, /hold/i], ["silent", "touch", /drag/i, /hold/i]] as const) {
-      for (const hint of [cardHint(game, state), roundHint({}, game.controls, means)]) {
+      for (const hint of [cardHint(tower, state), roundHint({}, tower.controls, means)]) {
         expect(hint).toMatch(moves);
         expect(hint).toMatch(presses);
       }
@@ -206,7 +205,7 @@ describe("the hints", () => {
     expect(tiltProblem("silent")).not.toMatch(/left/);
   });
   test("two buttons are for what the game says", () => {
-    const buttons = [game.controls[1]!, game.controls[1]!];
+    const buttons = [tower.controls[1]!, tower.controls[1]!];
     expect(roundHint({ each: "one for each leg" }, buttons, "tilt")).toMatch(/, one for each leg$/);
   });
 });

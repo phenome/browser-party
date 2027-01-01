@@ -1,11 +1,12 @@
 // Draws Wobbly Tower.
 import {
-  BoxGeometry, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry,
+  BoxGeometry, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, SphereGeometry,
 } from "three/webgpu";
 import { TEAM_COLORS } from "../seats.ts";
 import { Blocks, PLINTH } from "../sim/blocks.ts";
-import { CRANE, FETCH_TICKS, LOWER, SLIP_TICKS, TIP_TICKS, Tower } from "../sim/tower.ts";
-import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
+import { CRANE, EDGE, FETCH_TICKS, LOWER, SLIP_TICKS, SLIPPING, TIP_TICKS, Tower } from "../sim/tower.ts";
+import { aim, beacon, blockShape, clearAway, Confetti, glossy, litScene, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
+import { Change } from "./change.ts";
 import type { Sight, View } from "./game.ts";
 import { Rises } from "./rises.ts";
 import { blocksOf, RISKY } from "./tower.ts";
@@ -56,13 +57,14 @@ export class TowerView implements View<Tower> {
   readonly #beam = glass(0.13);
   readonly #light = new Mesh(new BoxGeometry(1, 1, DEEP * 0.8), this.#beam);
   readonly #strip = new Mesh(new BoxGeometry(1, 0.13, DEEP + 0.14), this.#shade);
-  readonly #pointer: Mesh;
+  readonly #pointer = beacon(0.34, 0.55);
   readonly #sign = new Group();
   readonly #clamp = new Group();
+  #clasps = new Change();
   readonly #confetti = new Confetti(0.32, 8);
   /** What belongs to these blocks, and which ones they are. */
   readonly #map = new Group();
-  #built = "";
+  readonly #change = new Change();
   #blocks = new Blocks();
   #bodies: Body[] = [];
   #loose: Loose[] = [];
@@ -121,23 +123,22 @@ export class TowerView implements View<Tower> {
       this.scene.add(mesh);
     }
 
-    this.#pointer = new Mesh(new ConeGeometry(0.34, 0.55, 4).rotateX(Math.PI), glossy(PAINT.lime, 0.6));
     const sign = new Toy();
     sign.add(new CylinderGeometry(0.62, 0.62, 0.16, 3).rotateX(Math.PI / 2), PAINT.bulb);
     sign.block(0.13, 0.34, 0.1, PAINT.ink, [0, 0.1, 0.09], 0.05);
     sign.add(new SphereGeometry(0.08, 10, 8), PAINT.ink, [0, -0.19, 0.1]);
     this.#sign.add(sign.mesh({ casts: false }));
+    this.#clamp.name = "clamp"; // for tests/unit/views.test.ts
     this.scene.add(this.#map, this.#arm, this.#rope, this.#hook, this.#strip, this.#light, this.#pointer, this.#sign, this.#clamp, this.#confetti);
   }
 
   /** Makes the same blocks as the match, and builds them if they aren't there yet. */
   #build(seed: number, level: number): void {
-    const name = `${seed} ${level}`;
-    if (name === this.#built) return;
-    this.#built = name;
+    if (!this.#change.to(seed, level)) return;
     const blocks = this.#blocks = blocksOf(seed, level);
     clearAway(this.#map);
     clearAway(this.#clamp);
+    this.#clasps = new Change();
     this.#loose = [];
     this.#last = { count: 0, poses: [] };
     this.#low = this.#high = NaN;
@@ -247,9 +248,9 @@ export class TowerView implements View<Tower> {
     this.#build(round?.seed ?? 7, round?.level ?? 1);
     const state: State = round ?? this.#demo(now), blocks = this.#blocks, { xs, fast, lift, crane, rope } = state;
     const count = xs.length, top = blocks.topOf(count), poses = this.#poses(state), last = this.#last;
-    const carries = state.fetch === 0 && state.tipping === 0 && count < blocks.count;
+    const carries = Tower.carries(state.fetch, state.tipping, count, blocks);
     const fastens = Tower.fastens(count, fast, blocks), worst = fastens ? 0 : blocks.worst(xs, fast);
-    const scared = state.tipping > 0 || state.slip > 8 || Math.abs(worst) >= RISKY;
+    const scared = state.tipping > 0 || state.slip > SLIPPING || Math.abs(worst) >= RISKY;
 
     // What fell since the last frame goes on falling from where it was.
     if (this.#falls.risen(round, state.setbacks)) {
@@ -287,7 +288,7 @@ export class TowerView implements View<Tower> {
       if (!pose) return;
       body.squash = Math.max(0, body.squash - seconds * 2.6);
       const flat = Math.sin(body.squash * Math.PI * 3) * body.squash * 0.1;
-      const grown = i === count && round ? Math.min(1, (state.ticks - this.#since(count, state)) / 9) : 1;
+      const grown = i === count && round ? Math.min(1, (round.ticks - this.#since(round)) / 9) : 1;
       group.position.set(pose.x, pose.y, 0);
       group.rotation.z = pose.turn;
       group.scale.set((1 + flat * 0.6) * grown, (1 - flat) * grown, grown);
@@ -319,18 +320,18 @@ export class TowerView implements View<Tower> {
   }
 
   /** The tick at which the crane got the block it has now. */
-  #got = { name: "", at: 0 };
-  #since(count: number, { ticks, setbacks }: State): number {
-    const name = `${this.#built} ${count} ${setbacks}`;
-    if (name !== this.#got.name) this.#got = { name, at: ticks };
-    return this.#got.at;
+  #got = 0;
+  readonly #another = new Change();
+  #since(round: Tower): number {
+    if (this.#another.to(round.seed, round.level, round.xs.length, round.setbacks)) this.#got = round.ticks;
+    return this.#got;
   }
 
   /** Shows where the block would land, and in which color that would leave the tower. Beside the tower, a marker shows where that is. */
   #guide({ xs, fast, bend }: State, at: number[], top: number, block: Pose, now: number): void {
     const blocks = this.#blocks, count = xs.length, above = blocks.start(count, at) < blocks.end(count, at);
     const lean = Math.abs(blocks.worst(at, fast)), high = top - blocks.topOf(fast);
-    const color = lean >= 0.96 ? BAD : lean >= RISKY ? RISK : GOOD, shift = Blocks.bent(bend, high);
+    const color = lean >= EDGE ? BAD : lean >= RISKY ? RISK : GOOD, shift = Blocks.bent(bend, high);
     this.#shade.color.set(color);
     this.#beam.color.set(color);
     const from = blocks.parts[count * 4]!, to = blocks.parts[count * 4 + 1]!, floor = top + 0.07, tall = block.y - floor;
@@ -381,8 +382,7 @@ export class TowerView implements View<Tower> {
     const built = closing > 0 ? xs.length : fast, clamp = this.#clamp;
     clamp.visible = built > 0;
     if (!built) return;
-    if (clamp.name !== `${this.#built} ${built}`) {
-      clamp.name = `${this.#built} ${built}`;
+    if (this.#clasps.to(built)) {
       clearAway(clamp);
       const from = this.#blocks.parts[built * 4 - 4]!, to = this.#blocks.parts[built * 4 - 3]!, wide = to - from + 0.34, middle = (from + to) / 2, toy = new Toy();
       for (const z of [-1, 1]) toy.block(wide, 0.24, 0.13, PAINT.lime, [middle, 0, z * (DEEP / 2 + 0.1)], 0.05);
@@ -417,7 +417,6 @@ export class TowerView implements View<Tower> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     this.#screen = { width, height, insets, card };
   }
 }

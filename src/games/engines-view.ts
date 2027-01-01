@@ -5,11 +5,11 @@ import {
 import { TEAM_COLORS } from "../seats.ts";
 import { Course, REACH } from "../sim/course.ts";
 import { FEET, type Ship } from "../sim/engines.ts";
-import { aim, blockShape, clearAway, Confetti, glossy, litScene, NIGHT, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
+import { aim, beacon, blockShape, clearAway, Confetti, FREE, glossy, litScene, NO_INSETS, paint, PAINT, Toy, type Insets } from "../view/toys.ts";
+import { Change } from "./change.ts";
 import type { Sight, View } from "./game.ts";
 import { Rises } from "./rises.ts";
 
-const FREE = "#d7def5";
 const ROCK = 1.5;
 const ROCKS = [PAINT.rock, PAINT.clay, "#cf7f57", "#e09a72"];
 const STEEL = new MeshStandardMaterial({ color: PAINT.steel, roughness: 0.45 });
@@ -49,11 +49,10 @@ export class EnginesView implements View<Ship> {
   readonly #ship = new Group();
   readonly #pods: { material: MeshStandardMaterial; flame: { mesh: Mesh; material: MeshBasicMaterial } }[] = [];
   readonly #confetti = new Confetti(0.32, 7);
-  readonly #beacon: Mesh;
-  readonly #lamp = glossy(PAINT.lime, 0.6);
+  readonly #beacon = beacon(0.45, 0.7);
   /** What belongs to this course, and which one it is. */
   readonly #map = new Group();
-  #built = "";
+  readonly #change = new Change();
   #course = new Course();
   #rocks: ReturnType<typeof rocks> = [];
   readonly #bangs = new Rises();
@@ -94,16 +93,12 @@ export class EnginesView implements View<Ship> {
       this.#ship.add(flame);
       this.#pods.push({ material, flame: { mesh: flame, material: fire } });
     }
-    this.#beacon = new Mesh(new ConeGeometry(0.45, 0.7, 4), this.#lamp);
-    this.#beacon.rotation.x = Math.PI;
     this.scene.add(this.#map, this.#ship, this.#confetti, this.#beacon);
   }
 
   /** Makes the same course as the match, and builds it if it isn't there yet. */
   #build(seed: number, level: number): void {
-    const name = `${seed} ${level}`;
-    if (name === this.#built) return;
-    this.#built = name;
+    if (!this.#change.to(seed, level)) return;
     const course = this.#course;
     course.build(seed, level);
     clearAway(this.#map);
@@ -168,7 +163,7 @@ export class EnginesView implements View<Ship> {
       flame.mesh.scale.set(0.75 + fires * 0.4, (0.3 + fires * 0.7) * (0.85 + Math.sin(now * 40) * 0.15), 0.75 + fires * 0.4);
     });
     this.#beacon.position.set(last.x, last.y + 4 + Math.sin(now * 3) * 0.25, 0);
-    this.#beacon.rotation.y = now * 1.5;
+    this.#beacon.rotation.y = -now * 1.5;
     this.#beacon.visible = !!round && !round.done && Math.abs(at.x - last.x) > 3;
 
     if (this.#bangs.risen(round, round?.setbacks ?? 0)) this.#confetti.burst(at.x, at.y, 0.5, 6);
@@ -188,7 +183,6 @@ export class EnginesView implements View<Ship> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     this.#screen = { width, height, insets, card };
   }
 }

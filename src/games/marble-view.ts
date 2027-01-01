@@ -1,12 +1,13 @@
 // Draws Shared Marble.
 import {
-  CanvasTexture, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshLambertMaterial, MeshMatcapMaterial, Path, Quaternion, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3,
-  type MeshStandardMaterial,
+  ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshMatcapMaterial, Path, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector3,
+  type MeshStandardMaterial, type Texture,
 } from "three/webgpu";
 import { TEAM_COLORS } from "../seats.ts";
 import { FORWARD, Marble, SIDEWAYS } from "../sim/marble.ts";
 import { HALF, HOLE_RADIUS, Maze, RADIUS } from "../sim/maze.ts";
-import { aim, clearAway, Confetti, glossy, litScene, NIGHT, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
+import { aim, clearAway, Confetti, drawn, floor, FREE, glossy, litScene, paint, PAINT, Toy, WOODEN, type Insets } from "../view/toys.ts";
+import { Change } from "./change.ts";
 import type { Sight, View } from "./game.ts";
 import { Rises } from "./rises.ts";
 
@@ -14,23 +15,21 @@ import { Rises } from "./rises.ts";
 const LEAN = 0.2;
 const THICK = 0.6;
 const WALL = 0.65;
-const FREE = "#d7def5";
 
 /** What a steel ball mirrors: light from above, a dark horizon and the wood below. */
-function steel(): CanvasTexture {
-  const canvas = document.createElement("canvas"), size = canvas.width = canvas.height = 128, draw = canvas.getContext("2d")!;
-  const sky = draw.createLinearGradient(0, 0, 0, size);
-  for (const [at, color] of [[0, "#f4f7ff"], [0.3, "#c9d0dc"], [0.5, "#6d7484"], [0.56, "#454b5c"], [0.7, "#a98a6c"], [1, "#6b5544"]] as const) sky.addColorStop(at, color);
-  draw.fillStyle = sky;
-  draw.fillRect(0, 0, size, size);
-  const shine = draw.createRadialGradient(46, 34, 2, 46, 34, 26);
-  shine.addColorStop(0, "#ffffff");
-  shine.addColorStop(1, "#ffffff00");
-  draw.fillStyle = shine;
-  draw.fillRect(0, 0, size, size);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
+function steel(): Texture {
+  const size = 128;
+  return drawn(size, size, draw => {
+    const sky = draw.createLinearGradient(0, 0, 0, size);
+    for (const [at, color] of [[0, "#f4f7ff"], [0.3, "#c9d0dc"], [0.5, "#6d7484"], [0.56, "#454b5c"], [0.7, "#a98a6c"], [1, "#6b5544"]] as const) sky.addColorStop(at, color);
+    draw.fillStyle = sky;
+    draw.fillRect(0, 0, size, size);
+    const shine = draw.createRadialGradient(46, 34, 2, 46, 34, 26);
+    shine.addColorStop(0, "#ffffff");
+    shine.addColorStop(1, "#ffffff00");
+    draw.fillStyle = shine;
+    draw.fillRect(0, 0, size, size);
+  });
 }
 
 const pairs = (list: readonly number[]) => Array.from({ length: list.length / 2 }, (_, i) => [list[i * 2]!, list[i * 2 + 1]!] as const);
@@ -65,7 +64,7 @@ export class MarbleView implements View<Marble> {
   readonly #at = new Vector3();
   /** What belongs to this maze, and which one it is. */
   readonly #map = new Group();
-  #built = "";
+  readonly #change = new Change();
   #maze = new Maze();
   /** The arrows at the board's edges: right, left, forward and back. */
   readonly #arrows: { mesh: Mesh; material: MeshStandardMaterial; control: number; sign: number }[] = [];
@@ -76,13 +75,10 @@ export class MarbleView implements View<Marble> {
 
   constructor() {
     const stand = new Toy();
-    const floor = new Mesh(new CylinderGeometry(30, 30, 0.4, 48), new MeshLambertMaterial({ color: "#07276e" }));
-    floor.position.y = -4.6;
-    floor.receiveShadow = true;
     stand.add(new CylinderGeometry(2.4, 3, 0.7, 32), PAINT.oak, [0, -4.1, 0]);
     stand.add(new CylinderGeometry(0.8, 1.7, 2.4, 24), PAINT.wood, [0, -2.6, 0]);
     stand.add(new SphereGeometry(1.1, 24, 16), PAINT.cyan, [0, -1.3, 0]);
-    this.scene.add(floor, stand.mesh());
+    this.scene.add(floor(30, -4.6), stand.mesh());
 
     const star = new Toy().add(new CylinderGeometry(0.09, 0.09, 2, 10), PAINT.oak, [0, 1, 0]);
     star.add(new ConeGeometry(0.6, 1.2, 3), PAINT.lime, [0.6, 1.6, 0], [0, 0, -Math.PI / 2]);
@@ -114,9 +110,7 @@ export class MarbleView implements View<Marble> {
 
   /** Makes the same maze as the match, and builds it if it isn't there yet. */
   #build(seed: number, level: number): void {
-    const name = `${seed} ${level}`;
-    if (name === this.#built) return;
-    this.#built = name;
+    if (!this.#change.to(seed, level)) return;
     const maze = this.#maze;
     maze.build(seed, level);
     clearAway(this.#map);
@@ -173,7 +167,6 @@ export class MarbleView implements View<Marble> {
   }
 
   fit(width: number, height: number, insets: Insets, card: boolean): void {
-    this.scene.background = card ? null : new Color(NIGHT);
     aim(this.camera, [0, -0.4, 0.2], card ? [2, 11, 9] : [0, 13, 5.2], card ? 18 : 15.4, card ? 16 : 15.2, width, height, insets);
   }
 }
