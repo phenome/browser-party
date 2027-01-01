@@ -68,9 +68,9 @@ export const ptBR: Words = {
   hints: {
     card: { press: "Segure a tela", pressKeys: "Barra de espaço ou botão do mouse", tilt: "Incline o celular", touch: "Arraste na tela", keys: "Setas do teclado",
       either: "Incline ou segure a tela", eitherTouch: "Arraste ou segure a tela", eitherKeys: "Setas ou espaço" },
-    tilt: { sideways: "Incline para os lados", forward: "Incline para frente e para trás", roll: "Incline para os lados", press: "Segure em qualquer lugar da tela", any: "Incline para qualquer lado", both: "Segure a metade esquerda e a direita", mixed: "Incline para mover, segure a tela para apertar" },
+    tilt: { sideways: "Incline para os lados", forward: "Incline para frente e para trás", roll: "Incline para os lados", press: "Segure em qualquer lugar da tela", any: "Incline para qualquer lado", both: "Segure a metade esquerda e a direita", mixed: "Incline + segure a tela" },
     touch: { sideways: "Arraste para os lados", forward: "Arraste para cima e para baixo", roll: "Arraste para os lados", press: "Segure em qualquer lugar da tela", any: "Arraste para qualquer lado", both: "Segure a metade esquerda e a direita", mixed: "Arraste na esquerda, segure na direita" },
-    keys: { sideways: "← → ou A D", forward: "↑ ↓ ou W S", roll: "← → ou A D", press: "Segure espaço ou o botão do mouse", any: "Setas ou W A S D", both: "← e → ou A e D", mixed: "Setas para mover, espaço para apertar" },
+    keys: { sideways: "← → ou A D", forward: "↑ ↓ ou W S", roll: "← → ou A D", press: "Segure espaço ou o botão do mouse", any: "Setas ou W A S D", both: "← e → ou A e D", mixed: "Setas + espaço" },
   },
   tiltTrouble: {
     ask: "Este celular pergunta antes de deixar o jogo sentir a inclinação.",
@@ -125,6 +125,16 @@ export const ptBR: Words = {
     ahead: far => `Chegada: faltam ${far} →`,
     both: "Os dois pés no tapete!",
     summary: falls => falls === 0 ? "Nenhum tombo" : falls === 1 ? "1 tombo" : `${falls} tombos`,
+  },
+  tower: {
+    name: "Torre Bamba",
+    goal: "Empilhem os blocos até a linha sem derrubar a torre",
+    picture: "Um guindaste verde-limão com um bloco ciano na corda, sobre uma torre torta de blocos rosa e ciano",
+    controls: ["Mover o guindaste", "Baixar o bloco"],
+    blocks: (built, of) => `${built} de ${of} blocos`,
+    leansLeft: "← Inclinando", leansRight: "Inclinando →",
+    slipping: "Está escorregando!", tipping: "Vai cair!", hold: "Fique em pé…", stands: "Ficou em pé!",
+    summary: falls => falls === 0 ? "Nada caiu" : falls === 1 ? "1 desabamento" : `${falls} desabamentos`,
   },
 
   fatal: {
