@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import "./match.ts"; // first, so that the match's files get its stand-ins
 import { Course } from "../../src/sim/course.ts";
 import { Maze } from "../../src/sim/maze.ts";
+import { Trail } from "../../src/sim/path.ts";
 import { gaps } from "../pilots.ts";
 
 const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], MAPS = 400;
@@ -40,4 +41,27 @@ describe("each level of Shared Marble", () => {
   test("has at least as many holes", () => rises(perLevel(Maze, maze => maze.holes.length / 2)));
   test("has passages at least as narrow", () => rises(perLevel(Maze, maze => -maze.size()).map(size => size + 10)));
   test("has no more checkpoints", () => rises(perLevel(Maze, maze => -maze.checkpoints.length).map(count => count + 12)));
+});
+
+describe("each level of Two Left Feet", () => {
+  /** How wide each gap is. */
+  const wide = (trail: Trail) => trail.ice.slice(1).map((_, i) => trail.blocks[i * 3 + 3]! - trail.blocks[i * 3 + 1]!).filter(gap => gap > 0.01);
+  const stairs = (trail: Trail) => trail.ice.filter((_, i) => trail.blocks[i * 3 + 2]! > 0).length;
+  const counts = (measure: (trail: Trail) => number) => perLevel(Trail, measure);
+  // Each new kind of thing makes the levels around it a bit shorter or longer.
+  const grows = (numbers: readonly number[]) => {
+    numbers.slice(1).forEach((now, i) => expect(now).toBeGreaterThan(numbers[i]! * 0.9));
+    expect(numbers.at(-1)!).toBeGreaterThan(numbers[0]! * 2);
+  };
+  test("has a longer way", () => grows(counts(trail => trail.flags.at(-1)!)));
+  test("has higher hurdles", () => rises(counts(trail => Math.max(0, ...trail.hurdles.filter((_, i) => i % 2)))));
+  test("has wider gaps and fewer flags on the way", () => {
+    rises(counts(trail => Math.max(0, ...wide(trail))));
+    grows(counts(trail => trail.flags.at(-1)! / (trail.flags.length - 1)));
+  });
+  test("brings in one thing after the other, and the first has none of them", () => {
+    const first = [(trail: Trail) => trail.hurdles.length, stairs, (trail: Trail) => wide(trail).length, (trail: Trail) => trail.ice.filter(Boolean).length]
+      .map(measure => counts(measure).findIndex(mean => mean > 0) + 1);
+    expect(first).toEqual([2, 4, 6, 8]);
+  });
 });

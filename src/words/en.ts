@@ -115,6 +115,16 @@ export const en = {
     count: (found: number, of: number) => `${found} of ${of}`,
     summary: () => "All the pictures found",
   },
+  feet: {
+    name: "Two Left Feet",
+    goal: "Walk to the finish: left, right, left, right",
+    picture: "A laughing wooden robot with a pink and a cyan boot, stepping over a lime hurdle",
+    controls: ["Left leg", "Right leg"] as readonly string[],
+    each: "one for each leg",
+    ahead: (far: number) => `Finish: ${far} to go →`,
+    both: "Both feet on the mat!",
+    summary: (falls: number) => falls === 0 ? "Never fell over" : falls === 1 ? "Fell over once" : `Fell over ${falls} times`,
+  },
 
   /** What stops the game. */
   fatal: {

@@ -116,6 +116,16 @@ export const ptBR: Words = {
     count: (found, of) => `${found} de ${of}`,
     summary: () => "Todas as figuras encontradas",
   },
+  feet: {
+    name: "Dois Pés Esquerdos",
+    goal: "Andem até a chegada, um pé de cada vez",
+    picture: "Um robô de madeira risonho, com uma bota rosa e outra ciano, passando por cima de uma barreira verde-limão",
+    controls: ["Perna esquerda", "Perna direita"],
+    each: "uma para cada perna",
+    ahead: far => `Chegada: faltam ${far} →`,
+    both: "Os dois pés no tapete!",
+    summary: falls => falls === 0 ? "Nenhum tombo" : falls === 1 ? "1 tombo" : `${falls} tombos`,
+  },
 
   fatal: {
     stopped: "O jogo parou por causa de um erro. O console do navegador tem os detalhes.",

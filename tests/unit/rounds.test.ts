@@ -1,8 +1,8 @@
 // Whether each game can be won, by scripted players who see it late and whose keys arrive late.
 import { expect, test } from "bun:test";
+import { Phase, Party, Play, type Held } from "./match.ts"; // first, so that the match's files get its stand-ins
 import { Jobs } from "../../src/sim/jobs.ts";
 import { PILOTS, sightOf, type Sight } from "../pilots.ts";
-import { Phase, Party, Play, type Held } from "./match.ts";
 import { gameOf, GAMES } from "../../src/games/index.ts";
 
 /** A key is held or not, so whoever wants half of it taps. Ticks from one tap to the next. */

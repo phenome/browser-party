@@ -5,7 +5,9 @@ import type { GameKey } from "../src/games/game.ts";
 import { Course } from "../src/sim/course.ts";
 import type { Ship } from "../src/sim/engines.ts";
 import type { Marble } from "../src/sim/marble.ts";
+import { DOWN, LIFTED, type Robot } from "../src/sim/feet.ts";
 import { Maze } from "../src/sim/maze.ts";
+import { NOWHERE, STRIDE, Trail } from "../src/sim/path.ts";
 import type { Round } from "../src/sim/round.ts";
 import type { Sculpture } from "../src/sim/shadow.ts";
 
@@ -135,5 +137,29 @@ export function shadowPilot(): Pilot<Sculpture> {
   };
 }
 
+/** Two Left Feet: the foot behind goes past the other one, and comes down where there is room for it. */
+export function feetPilot(ahead = 0): Pilot<Robot> {
+  let path: Trail | undefined;
+  return (see, leg) => {
+    if (!path) {
+      path = new Trail();
+      path.build(see.seed, see.level);
+    }
+    const x = see.footX[leg]!, other = see.footX[1 - leg]!;
+    if (see.doing[leg] === DOWN) return see.doing[1 - leg] === DOWN && see.fallen === 0 && (x < other || x === other && leg === 0) ? 1 : 0;
+    if (see.doing[leg] !== LIFTED) return 0;
+    // The best place is a good step ahead, and not at an edge.
+    const room = (at: number) => [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3].filter(off => path!.landing(at + off) !== NOWHERE).length;
+    const end = path.stretch(other, other + STRIDE);
+    let best = end, most = 0;
+    for (let at = end; at > other + 0.1; at -= 0.05) {
+      const good = path.landing(at) === NOWHERE ? 0 : room(at) + (at - other) * 1.5;
+      if (good > most) [best, most] = [at, good];
+    }
+    const slides = path.ice[path.blockAt(best)] ? 0.2 : 0;
+    return x + see.speed[leg]! * (ahead + slides) < best - 0.04 ? 1 : 0;
+  };
+}
+
 /** A new pilot for each round. `ahead` is how many seconds late its player sees and acts. */
-export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot };
+export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot, feet: feetPilot };
