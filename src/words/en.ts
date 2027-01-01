@@ -115,6 +115,15 @@ export const en = {
     count: (found: number, of: number) => `${found} of ${of}`,
     summary: () => "All the pictures found",
   },
+  mirrors: {
+    name: "Mirror Relay",
+    goal: "Turn the two mirrors and send the light to the sleeping crystal",
+    picture: "A lantern whose light goes by a pink and a cyan mirror to a glowing lime crystal",
+    controls: ["Pink mirror", "Cyan mirror"] as readonly string[],
+    miss: "Find the mirror", caught: "Find the crystal", near: "Almost there!", hold: "Hold it there!", awake: "It's awake!",
+    count: (awake: number, of: number) => `${awake} of ${of}`,
+    summary: () => "All the crystals are awake",
+  },
 
   /** What stops the game. */
   fatal: {

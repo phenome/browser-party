@@ -6,6 +6,8 @@ import { Course } from "../src/sim/course.ts";
 import type { Ship } from "../src/sim/engines.ts";
 import type { Marble } from "../src/sim/marble.ts";
 import { Maze } from "../src/sim/maze.ts";
+import type { Mirrors } from "../src/sim/mirrors.ts";
+import { Beam, Rays } from "../src/sim/rays.ts";
 import type { Round } from "../src/sim/round.ts";
 import type { Sculpture } from "../src/sim/shadow.ts";
 
@@ -135,5 +137,19 @@ export function shadowPilot(): Pilot<Sculpture> {
   };
 }
 
+/** Mirror Relay: the first mirror's light to the middle of the second, and that one's to the crystal. */
+export function mirrorsPilot(): Pilot<Mirrors> {
+  const map = new Rays(), beam = new Beam();
+  let board = -1;
+  const push = (off: number, enough: number) => Math.abs(off) < enough ? 0 : Math.sign(off) * Math.min(1, 0.3 + Math.abs(off) * 2);
+  return (see, control) => {
+    if (see.cheer > 0) return 0;
+    if (see.board !== board) map.build(see.seed, see.level, board = see.board);
+    if (control === 0) return push(map.aimFirst() - see.first, 0.04);
+    beam.shine(map, see.first, see.second, see.ticks);
+    return push(beam.off, 0.03);
+  };
+}
+
 /** A new pilot for each round. `ahead` is how many seconds late its player sees and acts. */
-export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot };
+export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot, mirrors: mirrorsPilot };

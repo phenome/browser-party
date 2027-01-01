@@ -26,12 +26,14 @@ The players are two teams, and each holds a control or two of its own. What a te
 | Shared Marble | One tilts the board left and right, the other forward and back, to roll the ball to the flag | Tilt, or drag | Arrow keys or W A S D |
 | One Engine Each | Each has an engine of the ship, to land it on the pad with the lights | Hold the screen | Hold Space or the mouse button |
 | Shadow Match | One turns the blocks left and right, the other up and down, until the shadow fills the outline. From level 5 on, the second team rolls them too. Someone alone never has to | Tilt, or drag | Arrow keys or W A S D |
+| Mirror Relay | One turns the first mirror with left and right, the other the second with forward and back, to send the light to a sleeping crystal until it wakes up | Tilt, or drag | Arrow keys or W A S D |
 
 After a level, half the players choose **Next level** (or press Enter) or **Back to games**. The room remembers how far each game got, and takes over the levels of whoever opened it. Levels get harder up to the tenth, and go on for ever after it, each with a new map:
 
 - **Shared Marble:** a new maze each time, with narrower passages, more holes and fewer checkpoints.
 - **One Engine Each:** a new course each time, longer, with taller towers, narrower gaps and rocks that move.
 - **Shadow Match:** three of 20 shapes, none of them again until all were there, that start further off and have to match better.
+- **Mirror Relay:** three to seven crystals, each with a new board, that get smaller, with more walls. From level 4 on, some can only be reached by a third mirror that is fixed, and from level 6 on, some move.
 
 A link keeps working. If its room has ended, the first to follow it opens a new one with the same code, and the others find them there. A page that loses its connection goes back to its room by itself, and a phone does so when the player comes back from another app.
 

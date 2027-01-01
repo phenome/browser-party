@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import "./match.ts"; // first, so that the match's files get its stand-ins
 import { Course } from "../../src/sim/course.ts";
 import { Maze } from "../../src/sim/maze.ts";
+import { Rays } from "../../src/sim/rays.ts";
 import { gaps } from "../pilots.ts";
 
 const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], MAPS = 400;
@@ -40,4 +41,26 @@ describe("each level of Shared Marble", () => {
   test("has at least as many holes", () => rises(perLevel(Maze, maze => maze.holes.length / 2)));
   test("has passages at least as narrow", () => rises(perLevel(Maze, maze => -maze.size()).map(size => size + 10)));
   test("has no more checkpoints", () => rises(perLevel(Maze, maze => -maze.checkpoints.length).map(count => count + 12)));
+});
+
+describe("each level of Mirror Relay", () => {
+  /** The average over all the boards of each level. */
+  const boards = (measure: (map: Rays) => number) => LEVELS.map(level => mean(Array.from({ length: MAPS / 4 }, (_, seed) => {
+    const map = new Rays(), all: number[] = [];
+    for (let nth = 0; nth === 0 || nth < map.crystals; nth++) {
+      map.build(seed * 97 + 1, level, nth);
+      all.push(measure(map));
+    }
+    return mean(all);
+  })));
+  test("has at least as many crystals", () => rises(boards(map => map.crystals)));
+  test("has smaller ones", () => rises(boards(map => 2 - map.crystalSize)));
+  test("has more walls", () => rises(boards(map => map.walls.length / 4)));
+  test("starts farther off", () => rises(boards(map => Math.abs(map.startFirst - map.aimFirst()) + Math.abs(map.startSecond - map.aimSecond()))));
+  test("has more by the fixed mirror or on the move, and none of them at first", () => {
+    const odd = boards(map => map.fixed || map.track > 0 ? 1 : 0);
+    rises(odd);
+    expect(odd.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(odd.at(-1)).toBe(1);
+  });
 });

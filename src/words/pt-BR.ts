@@ -116,6 +116,15 @@ export const ptBR: Words = {
     count: (found, of) => `${found} de ${of}`,
     summary: () => "Todas as figuras encontradas",
   },
+  mirrors: {
+    name: "Luz no Espelho",
+    goal: "Girem os dois espelhos e levem a luz até o cristal que dorme",
+    picture: "Uma lanterna cuja luz passa por um espelho rosa e um ciano até um cristal verde-limão que brilha",
+    controls: ["Espelho rosa", "Espelho ciano"],
+    miss: "Achem o espelho", caught: "Achem o cristal", near: "Quase lá!", hold: "Segurem assim!", awake: "Ele acordou!",
+    count: (awake, of) => `${awake} de ${of}`,
+    summary: () => "Todos os cristais acordados",
+  },
 
   fatal: {
     stopped: "O jogo parou por causa de um erro. O console do navegador tem os detalhes.",
