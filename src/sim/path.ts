@@ -1,5 +1,5 @@
 import type { f32, i32 } from "@purrnet/cheetah";
-import { Dice, HARDEST } from "./dice.ts";
+import { Dice } from "./dice.ts";
 
 /** How far a boot goes forward and back from the ankle. */
 export const TOE = 0.42;
@@ -30,7 +30,7 @@ export class Trail {
   top = 0;
 
   build(seed: i32, level: i32): void {
-    const hard: i32 = Math.min(level, HARDEST) - 1;
+    const hard: i32 = Dice.hard(level);
     this.dice.seed = seed;
     this.blocks.length = 0;
     this.ice.length = 0;

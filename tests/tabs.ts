@@ -829,10 +829,10 @@ async function start(): Promise<void> {
   const tab = await Tab.open(`${url}?webgl`, GPU, PHONE);
   try {
     await tab.page.waitForTimeout(3000); // see webgl()
-    // Only what is drawn behind the cards counts, so they can't be seen.
+    // Only what is drawn behind the words and cards counts, so those can't be seen.
     const hide = () => {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync("#vote { opacity: 0 }");
+      sheet.replaceSync("body > :not(#view) { opacity: 0 !important }");
       document.adoptedStyleSheets = [sheet];
     };
     await tab.page.evaluate(hide); // the first pictures are of the page before
