@@ -841,22 +841,29 @@ async function start(): Promise<void> {
   const tab = await Tab.open(`${url}?webgl`, GPU, PHONE);
   try {
     await tab.page.waitForTimeout(3000); // see webgl()
+    // Only what is drawn behind the cards counts, so they can't be seen.
+    const hide = () => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync("#vote { opacity: 0 }");
+      document.adoptedStyleSheets = [sheet];
+    };
+    await tab.page.evaluate(hide); // the first pictures are of the page before
+    await tab.page.addInitScript(hide);
+    await tab.page.waitForTimeout(300);
     const frames = await tab.watch(async () => {
       await tab.page.reload();
       await tab.waitForPanel(START);
       await tab.page.waitForTimeout(500);
     });
     assert(frames.length > 3, `only ${frames.length} pictures of the start`);
-    // Above and below the cards everything is dark blue, and each game has something warmer there.
+    // Everything there is dark blue, and each game has something warmer.
     const warm = await tab.page.evaluate(all => Promise.all(all.map(async data => {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()), { width, height } = image;
       const copy = new OffscreenCanvas(width, height).getContext("2d")!;
       copy.drawImage(image, 0, 0);
+      const { data: dots } = copy.getImageData(0, 0, width, height);
       let found = 0;
-      for (const y of [0, Math.floor(height * 0.88)]) {
-        const { data: dots } = copy.getImageData(0, y, width, Math.floor(height * 0.12));
-        for (let i = 0; i < dots.length; i += 4) if (dots[i]! > dots[i + 2]! + 20) found++;
-      }
+      for (let i = 0; i < dots.length; i += 4) if (dots[i]! > dots[i + 2]! + 20) found++;
       return found;
     })), frames);
     assert(warm.every(dots => dots === 0), `a game flashes up at the start: ${warm}`);
