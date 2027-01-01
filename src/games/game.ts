@@ -42,6 +42,8 @@ export interface Game<R extends Round = Round> {
   readonly goal: string;
   /** In the order of their numbers in the match. */
   readonly controls: readonly Control[];
+  /** For a game of two buttons: what someone alone has one for, as in "one for each engine". */
+  readonly each?: string;
   /** The address of the picture on its card, 3 wide by 2 high, and what it shows. Without one, or if it doesn't load, the
    * card shows the game itself. */
   readonly picture?: string;
@@ -57,3 +59,5 @@ export interface Game<R extends Round = Round> {
 
 /** Whether any of its controls is a tilt, so that a phone has to allow it. */
 export const tilts = (game: Pick<Game, "controls">) => game.controls.some(control => control.way !== "press");
+/** Whether any of them is a button. */
+export const presses = (game: Pick<Game, "controls">) => game.controls.some(control => control.way === "press");

@@ -1,6 +1,6 @@
 // The words that tell a player what their hands do, for the device they hold. A computer is never told about tilting.
 import type { Control, Game } from "./games/game.ts";
-import { tilts } from "./games/game.ts";
+import { presses, tilts } from "./games/game.ts";
 import type { Device } from "./hands.ts";
 import { isProblem, type TiltState } from "./tilt.ts";
 import { t } from "./words/index.ts";
@@ -19,18 +19,24 @@ export function meansOf(device: Device | undefined, tilt: TiltState): Means {
 export function cardHint(game: Pick<Game, "controls">, tilt: TiltState): string {
   const words = t.hints.card;
   if (!tilts(game)) return tilt === "none" ? words.pressKeys : words.press;
+  // One team tilts and the other presses, and nobody knows yet which one they will be in.
+  if (presses(game)) return tilt === "none" ? words.eitherKeys : isProblem(tilt) ? words.eitherTouch : words.either;
   if (tilt === "none") return words.keys;
   return isProblem(tilt) ? words.touch : words.tilt;
 }
 
-/** What to do for these controls, in a round. */
-export function roundHint(controls: readonly Control[], means: Means): string {
+/** What to do for these controls of a game, in a round. */
+export function roundHint(game: Pick<Game, "each">, controls: readonly Control[], means: Means): string {
   const words = t.hints[means];
-  if (controls.length > 1) return controls.every(control => control.way === "press") ? words.both : words.any;
+  if (controls.length > 1) {
+    if (!presses({ controls })) return words.any;
+    return tilts({ controls }) ? words.mixed : [words.both, game.each].filter(Boolean).join(", ");
+  }
   return controls[0] ? words[controls[0].way] : "";
 }
 
-/** Why the phone doesn't tilt the game, or nothing if it does or if this is no phone. */
-export function tiltProblem(state: TiltState): string | undefined {
-  return state === "ask" || isProblem(state) ? t.tiltTrouble[state] : undefined;
+/** Why the phone doesn't tilt the game, or nothing if it does or if this is no phone. Who also `presses` drags on the left. */
+export function tiltProblem(state: TiltState, presses = false): string | undefined {
+  if (state === "ask") return t.tiltTrouble.ask;
+  return isProblem(state) ? `${t.tiltTrouble[state]} ${presses ? t.tiltTrouble.dragLeft : t.tiltTrouble.drag}` : undefined;
 }

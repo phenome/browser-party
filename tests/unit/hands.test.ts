@@ -1,5 +1,6 @@
 // What a tilt, a key and a drag ask for, and what players are told to do.
 import { describe, expect, test } from "bun:test";
+import type { Game } from "../../src/games/game.ts";
 import { GAMES } from "../../src/games/index.ts";
 import { DRAG_FULL, DRAG_REST, dragAmount, KEY_SECONDS, ramp } from "../../src/hands.ts";
 import { cardHint, meansOf, roundHint, tiltProblem } from "../../src/hints.ts";
@@ -101,15 +102,18 @@ test("a drag has the same maximum as a key and a tilt", () => {
 });
 
 describe("the hints", () => {
-  const everyJob = GAMES.flatMap(game => [...game.controls.map(control => [control]), game.controls.slice(0, 2)]);
+  /** One team tilts and the other presses. */
+  const mixed: Pick<Game, "controls" | "each"> = { controls: [{ way: "sideways", name: "Crane" }, { way: "press", name: "Lower" }] };
+  const games = [...GAMES, mixed];
+  const everyJob = games.flatMap(game => [...game.controls.map(control => [control]), game.controls.slice(0, 2)].map(controls => ({ game, controls })));
   test("a computer is never told about tilting, dragging or a screen to hold", () => {
     expect(tiltProblem("none")).toBeUndefined();
-    const all = [...GAMES.map(game => cardHint(game, "none")), ...everyJob.map(controls => roundHint(controls, meansOf(undefined, "none")))];
+    const all = [...games.map(game => cardHint(game, "none")), ...everyJob.map(({ game, controls }) => roundHint(game, controls, meansOf(undefined, "none")))];
     for (const hint of all) expect(hint).not.toMatch(/tilt|drag|screen|phone/i);
   });
   test("a phone is never told about keys or a mouse", () => {
     for (const tilt of ["ask", "waiting", "on", "refused", "failed", "silent", "still"] as TiltState[]) {
-      const all = [...GAMES.map(game => cardHint(game, tilt)), ...everyJob.map(controls => roundHint(controls, meansOf(undefined, tilt)))];
+      const all = [...games.map(game => cardHint(game, tilt)), ...everyJob.map(({ game, controls }) => roundHint(game, controls, meansOf(undefined, tilt)))];
       for (const hint of all) {
         expect(hint).not.toBe("");
         expect(hint).not.toMatch(/key|space|mouse|←|W A S D/i);

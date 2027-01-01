@@ -2,7 +2,7 @@
 import { PurrError, Session, Simulation } from "@purrnet/cheetah";
 import { keepAwake } from "./awake.ts";
 import { game as match } from "./game/game.js";
-import { tilts, type Game } from "./games/game.ts";
+import { presses, tilts, type Game } from "./games/game.ts";
 import { gameOf, GAMES } from "./games/index.ts";
 import { Hands } from "./hands.ts";
 import { onHappening } from "./happenings.ts";
@@ -217,7 +217,8 @@ async function main(): Promise<void> {
       const game = gameOf(vote);
       if (game) stage.need(game); // it may be next
     }
-    stage.cards(cards.windows());
+    const { windows, list } = cards.windows();
+    stage.cards(windows, list);
   }
 
   function showRound(round: Round, game: Game, players: readonly Player[], me: Player | undefined): void {
@@ -228,18 +229,18 @@ async function main(): Promise<void> {
     const over = Party.phase === Phase.Result, members = membersOf(players, hands.read(0));
     const pushes = game.controls.map((_, control) => pushOn(control, members));
     const held = me?.job ?? 0, controls = game.controls.filter((_, i) => Jobs.has(held, i));
-    const tilting = controls.some(control => control.way !== "press");
-    hands.use(tilting && !over);
+    const tilting = tilts({ controls }), pressing = presses({ controls });
+    hands.use(tilting && !over, pressing && !over);
     if (held && held !== job) {
       if (job) screen.changed(t.round.newJob(controls.map(control => control.name).join(t.and).toLowerCase()));
       if (import.meta.env.DEV) log?.role(en[game.key].name, en[game.key].controls.filter((_, i) => Jobs.has(held, i)).join(" and ").toLowerCase());
       job = held;
     }
     const tilt = hands.tilt.state, moving = tilting && !over;
-    screen.teams(game, members, pushes, roundHint(controls, meansOf(hands.device, tilt)));
-    screen.tilt(moving ? tiltProblem(tilt) : undefined, moving && tilt === "ask", moving && tilt === "on");
+    screen.teams(game, members, pushes, roundHint(game, controls, meansOf(hands.device, tilt)));
+    screen.tilt(moving ? tiltProblem(tilt, pressing) : undefined, moving && tilt === "ask", moving && tilt === "on");
     const own = members.find(member => member.me);
-    screen.pad(moving && own && isProblem(tilt) ? { x: own.x, y: own.y, ways: controls.map(control => control.way) } : undefined);
+    screen.pad(moving && own && isProblem(tilt) ? { x: own.x, y: own.y, pressed: own.left || own.right, ways: controls.map(control => control.way) } : undefined);
     screen.progress(round.level, round.ticks / TICKS, game.progress(round));
     const needed = Math.ceil(players.length / 2);
     screen.choices(

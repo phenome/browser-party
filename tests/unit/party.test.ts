@@ -165,7 +165,7 @@ describe("a round", () => {
     expect(seeds.size).toBeGreaterThan(10);
     play.seat(0).askBack(true);
     play.step();
-    expect([Party.phase, Party.levels]).toEqual([Phase.Vote, [13, 1, 1]]);
+    expect([Party.phase, Party.levels[MARBLE], Party.levels[ENGINES]]).toEqual([Phase.Vote, 13, 1]);
   });
   test.each([[1, 1], [2, 1], [3, 2], [4, 2]])("of %p players, %p can end it", (players, enough) => {
     const play = new Play(players).start(ENGINES);
@@ -204,7 +204,7 @@ describe("the teams", () => {
   });
   test("whoever leaves, both teams have players, about as many, and at most one player changes", () => {
     for (let run = 0; run < 200; run++) {
-      const play = new Play(MAX_PLAYERS).start(run % GAMES.length);
+      const play = new Play(MAX_PLAYERS).start(GAMES[run % GAMES.length]!.id);
       while (play.players.length > 1) {
         const before = new Map(play.players.map(player => [player, player.team]));
         play.leave(play.players[Math.floor(Math.random() * play.players.length)]!.seat);

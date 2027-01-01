@@ -11,6 +11,7 @@ export const engines: Game<Ship> = {
   name: words.name,
   goal: words.goal,
   controls: [{ way: "press", name: words.controls[0]! }, { way: "press", name: words.controls[1]! }],
+  each: words.each,
   picture,
   pictureAlt: words.picture,
   round: Ship,

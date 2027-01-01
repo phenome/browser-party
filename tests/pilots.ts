@@ -1,22 +1,40 @@
 // Scripted players: what someone who sees the round would hold now. Each control decides for itself, as people without a
 // voice chat do. The unit tests try the levels with them, and tests/tabs.ts plays with them in browsers.
 
+import type { GameKey } from "../src/games/game.ts";
 import { Course } from "../src/sim/course.ts";
+import type { Ship } from "../src/sim/engines.ts";
+import type { Marble } from "../src/sim/marble.ts";
 import { Maze } from "../src/sim/maze.ts";
+import type { Round } from "../src/sim/round.ts";
+import type { Sculpture } from "../src/sim/shadow.ts";
 
-/** What a pilot sees of a round. */
-export interface Sight {
-  readonly seed: number; readonly level: number; readonly ticks: number;
-  readonly x: number; readonly y: number; readonly z: number;
-  readonly vx: number; readonly vy: number;
-  readonly progress: number;
-  /** Radians: the ship's lean and spin. */
-  readonly angle: number; readonly spin: number;
-  /** Radians: the sculpture. */
-  readonly yaw: number; readonly pitch: number; readonly roll: number;
+type Value = number | boolean | readonly number[];
+/** What can be seen of a field: a number, a yes or no, a list of numbers, or the parts of a vector. Nothing of a map, which the seed gives. */
+type Shown<T> = T extends Value ? T : T extends { x: number; y: number } ? { readonly [K in keyof T & ("x" | "y" | "z" | "w")]: number } : never;
+/** What a pilot sees of a round: all such fields that the game's class has. */
+export type Sight<R extends Round = Round> = { readonly [K in keyof R as [Shown<R[K]>] extends [never] ? never : K]: Shown<R[K]> };
+
+/** Takes them from a round. tests/browser.ts runs it in the page, so it can't use anything from outside. */
+export function sightOf(round: object): Sight {
+  const seen: Record<string, unknown> = {}, names = ["position", "rotation", ...Object.keys(round)];
+  // In the page the fields are getters of the game's class and of Round. The class above those is Cheetah's.
+  for (let kind = Object.getPrototypeOf(round); kind && kind !== Object.prototype && !Object.hasOwn(kind, "position"); kind = Object.getPrototypeOf(kind)) {
+    names.push(...Object.getOwnPropertyNames(kind));
+  }
+  for (const name of new Set(names)) {
+    const value = (round as Record<string, any>)[name];
+    if (typeof value === "number" || typeof value === "boolean") seen[name] = value;
+    else if (Array.isArray(value)) {
+      if (value.every(one => typeof one === "number")) seen[name] = [...value];
+    } else if (typeof value?.x === "number" && typeof value.y === "number") {
+      seen[name] = Object.fromEntries(["x", "y", "z", "w"].filter(part => typeof value[part] === "number").map(part => [part, value[part]]));
+    }
+  }
+  return seen as unknown as Sight;
 }
 /** From -1 to 1 for a tilt, and above 0 for a button that is held. */
-export type Pilot = (see: Sight, control: number) => number;
+export type Pilot<R extends Round = Round> = (see: Sight<R>, control: number) => number;
 
 const clamp = (n: number) => Math.max(-1, Math.min(1, n));
 
@@ -57,7 +75,7 @@ export function wayThrough(maze: Maze): Place[] {
 }
 
 /** Shared Marble: along the way through the maze, slowly enough to turn. */
-export function marblePilot(ahead = 0): Pilot {
+export function marblePilot(ahead = 0): Pilot<Marble> {
   let way: Way | undefined;
   const speed = 1.7 / (1 + ahead * 3), firm = 1.6 / (1 + ahead * 2);
   return (see, control) => {
@@ -66,9 +84,9 @@ export function marblePilot(ahead = 0): Pilot {
       maze.build(see.seed, see.level);
       way = new Way(wayThrough(maze).map(place => () => place), 0.35);
     }
-    const [x, z] = way.at(see.x, see.z, see.ticks);
-    if (control === 0) return clamp((clamp(x - see.x - see.vx * ahead) * speed - see.vx) * firm);
-    return clamp(-(clamp(z - see.z - see.vy * ahead) * speed - see.vy) * firm);
+    const [x, z] = way.at(see.position.x, see.position.z, see.ticks);
+    if (control === 0) return clamp((clamp(x - see.position.x - see.velocity.x * ahead) * speed - see.velocity.x) * firm);
+    return clamp(-(clamp(z - see.position.z - see.velocity.y * ahead) * speed - see.velocity.y) * firm);
   };
 }
 
@@ -84,7 +102,7 @@ export function gaps(course: Course): { x: number; y: number; swing: number; hig
 }
 
 /** One Engine Each: past each rock where there is room, and down on the last pad. */
-export function enginesPilot(ahead = 0): Pilot {
+export function enginesPilot(ahead = 0): Pilot<Ship> {
   let way: Way | undefined, pad = 0;
   return (see, control) => {
     if (!way) {
@@ -95,18 +113,18 @@ export function enginesPilot(ahead = 0): Pilot {
         [-2.7, 0, 2.7].map(off => (ticks: number) => [x + off, y + Course.moved(swing, x, ticks)] as const));
       way = new Way([() => [2, 0.6], () => [2.6, past[0]!(0)[1]], ...past, () => [pad - 0.4, 2.4], () => [pad, 0.6]], 0.8);
     }
-    const [x, y] = way.at(see.x, see.y, see.ticks);
-    if (Math.abs(see.x - pad) < 1.2 && see.y < 0.85) return 0;
-    const speed = clamp((x - see.x) / 3) * 2.1;
-    const lean = -Math.max(-0.42, Math.min(0.42, (speed - see.vx) * 0.45));
-    const lift = 0.55 + (Math.max(-1.1, Math.min(1.6, (y - see.y) * 0.9)) - see.vy) * 0.8;
+    const [x, y] = way.at(see.position.x, see.position.y, see.ticks);
+    if (Math.abs(see.position.x - pad) < 1.2 && see.position.y < 0.85) return 0;
+    const speed = clamp((x - see.position.x) / 3) * 2.1;
+    const lean = -Math.max(-0.42, Math.min(0.42, (speed - see.velocity.x) * 0.45));
+    const lift = 0.55 + (Math.max(-1.1, Math.min(1.6, (y - see.position.y) * 0.9)) - see.velocity.y) * 0.8;
     const turn = (lean - see.angle - see.spin * ahead) * 1.6 - see.spin * 0.9;
     return lift + (control === 0 ? -turn : turn) > 0.5 ? 1 : 0;
   };
 }
 
 /** Shadow Match: each axis turns the shorter way back. */
-export function shadowPilot(): Pilot {
+export function shadowPilot(): Pilot<Sculpture> {
   // All three this far off are still close enough in the hardest level.
   const push = (off: number) => Math.abs(off) < 0.075 ? 0 : clamp(off * 3);
   return (see, control) => {
@@ -117,4 +135,5 @@ export function shadowPilot(): Pilot {
   };
 }
 
-export const PILOTS = [marblePilot, enginesPilot, shadowPilot] as const;
+/** A new pilot for each round. `ahead` is how many seconds late its player sees and acts. */
+export const PILOTS: Record<GameKey, (ahead: number) => Pilot<any>> = { marble: marblePilot, engines: enginesPilot, shadow: shadowPilot };

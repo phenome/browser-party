@@ -1,5 +1,7 @@
 // What a page may report, how it is checked and how it reads. The page, the dev server and `bun run logs` share it.
 
+import { en } from "../src/words/en.ts";
+
 const PAGE_ID = /^[0-9a-f]{8}$/;
 const ROOM_CODE = /^[A-Z0-9]{6}$/;
 
@@ -48,7 +50,7 @@ export const EVENTS = {
   chosen: { game: plain, tie: flag },
   round_started: { game: plain, level: optional(count), players: count },
   role: { game: plain, role: plain },
-  /** The ball fell or the ship crashed. `nth` counts them in the round. */
+  /** The players were set back, as by a fall or a crash. `nth` counts them in the round. */
   setback: { game: plain, nth: count },
   finished: { game: plain, seconds: number(0, 1e6) },
   back_to_games: { game: plain, asked: count },
@@ -170,7 +172,11 @@ const near = (n: number) => String(Math.round(n * 100) / 100);
 
 const CONTROLS = { tilt: "tilt", drag: "a drag on the screen", keys: "the keyboard", button: "a finger or mouse button held down" };
 const TILT = { refused: "it wasn't allowed", failed: "asking for it failed", silent: "allowed, but no readings came", still: "the readings stopped changing" };
-const SETBACKS: Record<string, string> = { "Shared Marble": "fall", "One Engine Each": "crash" };
+/** A game's own words for its setbacks, as in "2 falls". An old log can have a game that is gone. */
+function setbacks(game: string, nth: number): string {
+  for (const words of Object.values(en)) if (typeof words === "object" && "summary" in words && words.name === game) return words.summary(nth);
+  return `setback number ${nth}`;
+}
 
 /** The event in words. */
 export function describe(e: Line): string {
@@ -188,7 +194,7 @@ export function describe(e: Line): string {
     case "chosen": return `THE VOTE: ${e.game}${e.tie ? ", by tiebreak" : ""}`;
     case "round_started": return `ROUND of ${e.game} started${e.level === undefined ? "" : ` at level ${e.level}`}, ${times(e.players, "player")}`;
     case "role": return `has ${e.role} in ${e.game}`;
-    case "setback": return `${e.game}: ${SETBACKS[e.game] ?? "setback"} number ${e.nth}`;
+    case "setback": return `${e.game}: ${setbacks(e.game, e.nth)}`;
     case "finished": return `ROUND of ${e.game} finished in ${near(e.seconds)} s`;
     case "back_to_games": return `ROUND of ${e.game} ended: ${times(e.asked, "player")} asked to go back`;
     case "control": return `plays with ${CONTROLS[e.control]}`;

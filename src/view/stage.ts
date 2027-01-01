@@ -15,8 +15,9 @@ export interface Stage {
   need(game: Game): void;
   /** Draws the round, and answers false while the game isn't ready. Throws why if it couldn't be loaded. */
   round(game: Game, round: Round, pushes: readonly Push[], insets: Insets): boolean;
-  /** `windows` has each game's place on the page, or nothing if its card has another picture. */
-  cards(windows: readonly { game: Game; box: DOMRect }[]): void;
+  /** `windows` has each game's place on the page, or nothing if its card has another picture. None is drawn outside the
+   * `list`, whose cards can be scrolled partly out of it. */
+  cards(windows: readonly { game: Game; box: DOMRect }[], list: DOMRect): void;
 }
 
 // Chromium can answer null while it is still starting up, and Three.js asks only once before it takes WebGL 2.
@@ -92,9 +93,10 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
     last = now;
     return { now: now / 1000, seconds };
   }
-  function draw(scene: Scene, camera: Camera, x: number, y: number, wide: number, tall: number): void {
+  /** Only what is between `from` and `to`, down the page, is drawn. */
+  function draw(scene: Scene, camera: Camera, x: number, y: number, wide: number, tall: number, from = y, to = y + tall): void {
     renderer.setViewport(x, y, wide, tall);
-    renderer.setScissor(x, y, wide, tall);
+    renderer.setScissor(x, from, wide, to - from);
     renderer.setScissorTest(true);
     renderer.render(scene, camera);
   }
@@ -129,7 +131,7 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
       draw(view.scene, view.camera, 0, 0, width, height);
       return slot.drawn = true;
     },
-    cards(windows) {
+    cards(windows, list) {
       size();
       const { now, seconds } = time();
       // Drawing a game for the first time takes a moment, because its shadows are made ready. So that is done here, in one
@@ -141,13 +143,14 @@ export async function openStage(canvas: HTMLCanvasElement, onProblem: (problem: 
       }
       behind(now);
       for (const { game, box } of windows) {
-        if (box.bottom <= 0 || box.top >= height || box.width < 1) continue;
+        const from = Math.max(0, box.top, list.top), to = Math.min(height, box.bottom, list.bottom);
+        if (to - from < 1 || box.width < 1) continue;
         if (!slots.has(game)) need(game);
         const view = slots.get(game)?.view;
         if (!view) continue;
         view.fit(box.width, box.height, NO_INSETS, true);
         view.show({ round: undefined, pushes: [], now, seconds });
-        draw(view.scene, view.camera, box.left, box.top, box.width, box.height);
+        draw(view.scene, view.camera, box.left, box.top, box.width, box.height, from, to);
       }
     },
   };

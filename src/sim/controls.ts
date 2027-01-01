@@ -9,7 +9,7 @@ export class Controls extends Input {
   /** From -1 (left) to 1 (right), and from -1 (back, down) to 1 (forward, up). */
   @absolute x = 0;
   @absolute y = 0;
-  /** The left and the right half of the screen, or the keys for them. One button holds both. */
+  /** The left and the right half of the screen, or the keys for them. One button holds both, also for someone who tilts as well. */
   @absolute left = false;
   @absolute right = false;
 }

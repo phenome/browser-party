@@ -9,15 +9,18 @@ import { isDeepStrictEqual } from "node:util";
 import type { BrowserContextOptions } from "playwright-core";
 import { createServer } from "vite";
 import { readLine, type Line } from "../devlog/events.ts";
+import { gameOf, GAMES } from "../src/games/index.ts";
+import { cardHint } from "../src/hints.ts";
 import { newCode } from "../src/room.ts";
 import { drive, HELD, type With } from "./drive.ts";
+import type { Sight } from "./pilots.ts";
+import type { Ship } from "../src/sim/engines.ts";
 import { GPU, PHONE, Tab, until, type Seen } from "./browser.ts";
 import { en, type Words } from "../src/words/en.ts";
 import { ptBR } from "../src/words/pt-BR.ts";
 
 const shot = (name: string) => process.env.PICTURES && `${process.env.PICTURES}/${name}.png`;
 const [MARBLE, ENGINES, SHADOW] = [0, 1, 2];
-const NAMES = ["Shared Marble", "One Engine Each", "Shadow Match"];
 /** What the panel says before there is a room. */
 const START = /Send them the link/;
 
@@ -62,9 +65,11 @@ async function covered(words: RegExp, flags: readonly string[]): Promise<void> {
 
 
 const me = (seen: Seen) => seen.players.find(player => player.me)!;
-const vote = (tab: Tab, game: number) => tab.page.locator(".card").nth(game).click();
-const tap = (tab: Tab, game: number) => tab.page.locator(".card").nth(game).tap();
-const playing = (tab: Tab, game: number) => tab.waitToSee(`a round of ${NAMES[game]}`, s => s.phase === "play" && s.game === game && s.round !== null, 25_000);
+/** The cards are in the order of GAMES, and a game's number can be another one. */
+const card = (tab: Tab, game: number) => tab.page.locator(".card").nth(GAMES.findIndex(({ id }) => id === game));
+const vote = (tab: Tab, game: number) => card(tab, game).click();
+const tap = (tab: Tab, game: number) => card(tab, game).tap();
+const playing = (tab: Tab, game: number) => tab.waitToSee(`a round of ${gameOf(game)!.name}`, s => s.phase === "play" && s.game === game && s.round !== null, 25_000);
 const cards = (tab: Tab) => tab.waitToSee("the cards", s => s.phase === "vote" && s.round === null);
 const hint = (tab: Tab) => tab.page.locator("#hint").innerText();
 /** Every word on the page that can be read now. */
@@ -119,20 +124,22 @@ const closeAll = (tabs: Tab[]) => Promise.all(tabs.map(tab => tab.close()));
 const noErrors = (tabs: Tab[]) => assert.deepEqual(tabs.flatMap(tab => tab.errors), []);
 
 /** A computer and a phone vote, land in the same game, play it to its end, agree on it and come back to the cards. */
-async function throughout(game: number, using: With): Promise<void> {
-  const tabs: Tab[] = [];
+async function throughout(game: number): Promise<void> {
+  const tabs: Tab[] = [], about = gameOf(game)!;
+  // The phone is the second player, and so has the second control.
+  const presses = about.controls[1]!.way === "press", using: With = presses ? "touch" : "tilt";
   try {
     await party(tabs, undefined, PHONE);
     const [computer, phone] = tabs as [Tab, Tab];
-    assert.match(await words(computer), game === ENGINES ? /Space bar or mouse button/ : /Arrow keys/);
+    assert.equal(await card(computer, game).locator(".hint").innerText(), cardHint(about, "none"));
     await phone.hold(HELD, 0);
-    await phone.page.locator(".hint").nth(game).filter({ hasText: game === ENGINES ? /Hold the screen/ : /Tilt your phone/ }).waitFor({ timeout: 5000 });
+    await card(phone, game).locator(".hint").filter({ hasText: cardHint(about, "on") }).waitFor({ timeout: 5000 });
     const pictures = await phone.page.locator(".card img").evaluateAll(all => (all as HTMLImageElement[]).map(image => [image.naturalWidth, image.alt.length > 20]));
-    assert.deepEqual(pictures, [[768, true], [768, true], [768, true]]);
+    assert.deepEqual(pictures, GAMES.filter(({ picture }) => picture).map(() => [768, true]));
     await vote(computer, game);
     const counting = await phone.waitToSee("the computer's vote", s => s.players[0]!.vote === game && s.left > 0);
     assert(counting.left > 600, `one vote of two leaves ${counting.left} ticks`);
-    assert.equal(await phone.page.locator(".card").nth(game).getByRole("img", { name: "Pink", exact: true }).count(), 1);
+    assert.equal(await card(phone, game).getByRole("img", { name: "Pink", exact: true }).count(), 1);
     if (shot("countdown")) await computer.picture(shot(`countdown-${game}`) as string);
     await tap(phone, game);
     await computer.waitToSee("both votes, and 3 seconds at most", s => s.players.every(player => player.vote === game) && s.left > 0 && s.left <= 180);
@@ -150,14 +157,14 @@ async function throughout(game: number, using: With): Promise<void> {
     assert.equal(one.phase, "result");
     assert(one.round!.done && two.round!.done);
     for (const what of ["ticks", "setbacks", "progress"] as const) assert.equal(one.round![what], two.round![what], `the screens differ in ${what}`);
-    console.log(`  ${NAMES[game]}: keys and ${using} finished in ${(one.round!.ticks / 60).toFixed(1)} s with ${one.round!.setbacks} setbacks`);
+    console.log(`  ${about.name}: keys and ${using} finished in ${(one.round!.ticks / 60).toFixed(1)} s with ${one.round!.setbacks} setbacks`);
     await computer.page.waitForTimeout(500);
     const clock = await computer.page.locator("#result time").innerText();
     assert.match(clock, /^\d:\d\d$/);
     assert.equal(clock, await phone.page.locator("#result time").innerText());
     if (shot("result")) await Promise.all([computer.picture(shot(`result-${game}-computer`) as string), phone.picture(shot(`result-${game}-phone`) as string)]);
 
-    for (const tab of tabs) await fits(tab, `result of ${NAMES[game]}`, "#next, #leave, .team, #result b");
+    for (const tab of tabs) await fits(tab, `result of ${about.name}`, "#next, #leave, .team, #result b");
     assert(!await computer.page.locator("#back").isVisible(), "there are two ways back");
     // One of two is half of them. The next level is another map.
     if (game === MARBLE) await computer.page.keyboard.press("Enter");
@@ -169,7 +176,7 @@ async function throughout(game: number, using: With): Promise<void> {
     assert(!await computer.page.locator("#result").isVisible());
     await computer.press("Back to games");
     for (const seen of await Promise.all(tabs.map(cards))) assert(seen.players.every(player => player.vote === -1 && player.job === 0), "old votes are left");
-    assert.equal(await computer.page.locator(".card").nth(game).getByText("Play again").isVisible(), true);
+    assert.equal(await card(computer, game).getByText("Play again").isVisible(), true);
     assert.equal(await computer.page.locator(".again:visible").count(), 1);
     assert.deepEqual(await phone.page.locator(".level:visible").allInnerTexts(), ["Level 2"]);
     noErrors(tabs);
@@ -183,7 +190,7 @@ async function throughout(game: number, using: With): Promise<void> {
     for (const [type, times] of [["chosen", 1], ["round_started", 2], ["finished", 1]] as const) assert.equal(of(type).length, times, `${type} is logged ${of(type).length} times`);
     assert.equal(of("role").length, 4);
     const held = of("control").map(line => line.type === "control" && line.control);
-    assert.deepEqual(held.sort(), (game === ENGINES ? ["button", "keys"] : ["keys", using === "tilt" ? "tilt" : "drag"]).sort());
+    assert.deepEqual(held.sort(), ["keys", presses ? "button" : "tilt"].sort());
   } finally {
     await closeAll(tabs);
   }
@@ -305,7 +312,7 @@ async function alone(): Promise<void> {
     await tab.touch({ id: 1, x: 60, y: 400 });
     assert.deepEqual(await tab.asks(), { x: 0, y: 0, left: true, right: false });
     await tab.touch({ id: 1, x: 60, y: 400 }, { id: 2, x: 300, y: 400 });
-    await tab.waitToSee("the ship in the air", s => s.round!.y > 1.2);
+    await tab.waitToSee("the ship in the air", s => (s.round as Sight<Ship>).position.y > 1.2);
     assert.deepEqual(await tab.asks(), { x: 0, y: 0, left: true, right: true });
     await tab.cancelTouch();
     noErrors([tab]);
@@ -675,13 +682,49 @@ async function languages(): Promise<void> {
   }
 }
 
-/** Fails unless everything that `selector` finds is on the screen, large enough, and covers nothing else. */
+/** While there are fewer games, copies of their cards stand in for six. Returns how many were there. */
+const sixCards = (tab: Tab) => tab.page.evaluate(() => {
+  const list = document.querySelector("#cards")!, all = [...list.children];
+  for (let i = 0; list.children.length < 6; i++) list.append(Object.assign(all[i]!.cloneNode(true), { ariaPressed: "true" }));
+  return all.length;
+});
+
+/** Fails unless each card can be seen whole, with its picture and words, if need be after scrolling a list that says it has more. */
+async function cardsFit(tab: Tab, name: string): Promise<void> {
+  const wrong = await tab.page.evaluate(() => {
+    const list = document.querySelector("#cards")!, wrong: string[] = [], box = (e: Element) => e.getBoundingClientRect();
+    const inside = (a: DOMRect, b: DOMRect, by: number) => a.left >= b.left - by && a.top >= b.top - by && a.right <= b.right + by && a.bottom <= b.bottom + by;
+    list.scrollTop = 0;
+    const hides = [...list.children].some(card => box(card).bottom > box(list).bottom + 0.5);
+    if (hides && (!list.classList.contains("scrolls") || document.querySelector<HTMLElement>("#more")!.hidden)) wrong.push("there are more cards, and nothing says so");
+    for (const card of list.children) {
+      const called = card.querySelector("b")!.textContent, words = card.querySelector(".words")!;
+      card.scrollIntoView({ block: "nearest" });
+      if (!inside(box(card), box(list), 0.5)) wrong.push(`${called} can't be scrolled into sight`);
+      if (box(card.querySelector(".window")!).height < 50) wrong.push(`${called} has hardly a picture`);
+      for (const part of [card.querySelector(".window")!, words]) if (!inside(box(part), box(card), 1)) wrong.push(`${called} is smaller than what is in it`);
+      for (const text of words.children) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        if (text.textContent && !inside(box(range as unknown as Element), box(words), 0.5)) wrong.push(`${called}: "${text.textContent}" is cut off`);
+        if (parseFloat(getComputedStyle(text).fontSize) < 13) wrong.push(`${called}: "${text.textContent}" is too small`);
+      }
+    }
+    list.scrollTop = 0;
+    return wrong;
+  });
+  assert.deepEqual(wrong, [], name);
+}
+
+/** Fails unless everything that `selector` finds is on the screen, large enough, and covers nothing else. What a list that
+ * scrolls hides doesn't count: see `cardsFit`. */
 async function fits(tab: Tab, name: string, selector: string): Promise<void> {
   const { width, height } = tab.page.viewportSize()!;
   const boxes = await tab.page.locator(selector).evaluateAll(all => all.filter(e => (e as HTMLElement).offsetParent !== null || getComputedStyle(e).position === "fixed").map(e => {
-    const { left, top, right, bottom } = e.getBoundingClientRect();
-    return { what: e.id || (e as HTMLElement).innerText.replaceAll("\n", " "), button: e.tagName === "BUTTON", left, top, right, bottom };
-  }));
+    const { left, top, right, bottom } = e.getBoundingClientRect(), list = e.closest(".scrolls")?.getBoundingClientRect();
+    const from = Math.max(top, list?.top ?? top), to = Math.min(bottom, list?.bottom ?? bottom);
+    return { what: e.id || (e as HTMLElement).innerText.replaceAll("\n", " "), button: e.tagName === "BUTTON" && from === top && to === bottom, left, top: from, right, bottom: to };
+  }).filter(({ top, bottom }) => bottom > top));
   assert(boxes.length > 2);
   for (const box of boxes) {
     assert(box.left >= 0 && box.top >= 0 && box.right <= width + 0.5 && box.bottom <= height + 0.5, `${name}: ${box.what} is off the screen`);
@@ -697,15 +740,25 @@ async function fits(tab: Tab, name: string, selector: string): Promise<void> {
 async function layout(phone: boolean, t: Words = en): Promise<void> {
   const language = t === en ? "" : "-pt";
   const tab = await Tab.open(url, GPU, { ...(phone ? PHONE : { viewport: { width: 1280, height: 800 } }), locale: t === en ? "en-US" : "pt-BR" }, phone ? canShare : undefined);
-  const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #pad, #center, #allow, #mine, .team";
+  const inVote = "#title, #clock, #mute, #people, .card, #vote #room", inRound = "#back, #goal, #score, #notice, #pad, #press, #center, #allow, #mine, .team";
   async function check(state: string, selector: string): Promise<void> {
-    if (!phone) return checkSize(state, selector, 1280, 800);
-    await checkSize(state, selector, 360, 740);
+    const inCards = selector === inVote;
+    if (!phone) {
+      if (inCards) await resize(960, 600, state, selector);
+      return resize(1280, 800, state, selector);
+    }
+    if (inCards) await resize(320, 568, state, selector);
+    await resize(360, 740, state, selector);
     await tab.turn(true);
     await tab.page.waitForTimeout(300);
     await checkSize(state, selector, 740, 360);
     await tab.turn(false);
     await tab.page.waitForTimeout(300);
+  }
+  async function resize(width: number, height: number, state: string, selector: string): Promise<void> {
+    await tab.page.setViewportSize({ width, height });
+    await tab.page.waitForTimeout(300);
+    await checkSize(state, selector, width, height);
   }
   async function checkSize(state: string, selector: string, width: number, height: number): Promise<void> {
     const name = `${state}${language}-${width}x${height}`;
@@ -713,11 +766,15 @@ async function layout(phone: boolean, t: Words = en): Promise<void> {
     // Behind the cards there is little to see.
     assert(colors > (selector === inVote ? 10 : 300), `${name}: the canvas has only ${colors} colors`);
     await fits(tab, name, selector);
+    if (selector === inVote) await cardsFit(tab, name);
   }
   try {
     await tab.waitForPanel(new RegExp(t.room.start.replace("?", "\\?")));
     assert.equal(await tab.page.title(), t.title);
     await check("cards-alone", inVote);
+    const few = await sixCards(tab);
+    await check("cards-six", inVote);
+    await tab.page.locator(".card").evaluateAll((all, few) => all.slice(few).forEach(copy => copy.remove()), few);
     await tab.press(phone ? t.room.share : t.room.copy);
     await tab.waitForPanel(new RegExp(t.room.count(1, 8)), 60_000);
     forgetTries(tab);
@@ -725,15 +782,15 @@ async function layout(phone: boolean, t: Words = en): Promise<void> {
     await tab.press(t.room.copy);
     await until(async () => { const says = await tab.panel(); return says.includes(t.room.copied) || says.includes(t.room.selected); }, 5000, async () => "the link to be copied");
     if (phone) await tab.hold(HELD, 0);
-    for (const game of [MARBLE, ENGINES, SHADOW]) {
+    for (const { id: game, key } of GAMES) {
       await vote(tab, game);
       if (game === MARBLE) {
         await tab.waitToSee("the countdown", s => s.left > 0);
-        await (phone ? checkSize("cards-countdown", inVote, 360, 740) : check("cards-countdown", inVote)); // no time to turn the phone
+        await checkSize("cards-countdown", inVote, phone ? 360 : 1280, phone ? 740 : 800); // no time for other sizes
       }
       await playing(tab, game);
       await tab.page.waitForTimeout(600);
-      await check(["marble", "engines", "shadow"][game]!, inRound);
+      await check(key, inRound);
       await tab.press(t.round.back);
       await cards(tab);
     }
@@ -760,6 +817,11 @@ async function webgl(): Promise<void> {
     assert.match(await tab.page.evaluate(() => window.game.stage.graphics), /^WebGL 2/);
     await until(async () => await tab.page.locator(".card img").count() === 0, 5000, async () => "the pictures to go");
     assert(await tab.picture(shot("no-pictures") as string | undefined) > 300, "a card without its picture shows nothing");
+    const few = await sixCards(tab);
+    await tab.page.waitForTimeout(300);
+    await fits(tab, "no pictures", "#title, #mute, .card, #vote #room");
+    await cardsFit(tab, "no pictures");
+    await tab.page.locator(".card").evaluateAll((all, few) => all.slice(few).forEach(copy => copy.remove()), few);
     tab.errors.length = 0; // Chromium's own words about the pictures
     await vote(tab, MARBLE);
     await playing(tab, MARBLE);
@@ -907,11 +969,9 @@ async function guarded(): Promise<void> {
 const noInternet = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1";
 /** Each check, and how many browsers it opens at once. The long ones are first. */
 const checks: Record<string, readonly [browsers: number, check: () => Promise<void>]> = {
-  "marble, played through": [2, () => throughout(MARBLE, "tilt")],
-  "engines, played through": [2, () => throughout(ENGINES, "touch")],
+  ...Object.fromEntries(GAMES.map(({ id, key }) => [`${key}, played through`, [2, () => throughout(id)] as const])),
   "players who come and go": [3, comeAndGo],
   "alone on a phone": [1, alone],
-  "shadow, played through": [2, () => throughout(SHADOW, "tilt")],
   "a phone that has to ask for tilt": [2, asked],
   "a phone without tilt": [3, tilting],
   "every screen on a phone, upright and on its side": [1, () => layout(true)],

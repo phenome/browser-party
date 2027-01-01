@@ -1,9 +1,9 @@
 // Shadow Match: only the picture looks like the picture, and a round never starts near it.
 import { describe, expect, test } from "bun:test";
-import { Play, Sculpture } from "./match.ts"; // first, so that the match's files get its stand-ins
+import { Play } from "./match.ts"; // first, so that the match's files get its stand-ins
 import { Quat, Vec3 } from "@purrnet/cheetah";
 import { CELL, cells, PICTURE_LIST, type Cell } from "../../src/games/pictures.ts";
-import { CLOSE, HOLD_TICKS, ALL_PICTURES, MOST_PITCH, PICTURES, ROLL, ROLL_LEVEL } from "../../src/sim/shadow.ts";
+import { CLOSE, HOLD_TICKS, ALL_PICTURES, MOST_PITCH, PICTURES, ROLL, ROLL_LEVEL, Sculpture } from "../../src/sim/shadow.ts";
 
 const GRID = 48, SPAN = 9;
 /** The shadow on the wall, as a grid of what is dark. Every block is turned with the sculpture. */
@@ -67,14 +67,14 @@ describe.each(PICTURE_LIST.map(one => [one.name, one] as const))("the %s", (_, o
 
 test("no start is nearly solved", () => {
   for (let i = 0; i < 300; i++) {
-    const play = new Play(1 + i % 4).start(2, 1 + i % 10), sculpture = play.round as InstanceType<typeof Sculpture>;
+    const play = new Play(1 + i % 4).start(2, 1 + i % 10), sculpture = play.round as Sculpture;
     play.step(3);
     expect(Sculpture.off(sculpture.yaw, sculpture.pitch, sculpture.roll)).toBeGreaterThan(3 * CLOSE);
   }
 });
 
 test("it is done only after it is held close for a moment, and what nobody rolls rolls back", () => {
-  const play = new Play(2).start(2, ROLL_LEVEL), sculpture = play.round as InstanceType<typeof Sculpture>;
+  const play = new Play(2).start(2, ROLL_LEVEL), sculpture = play.round as Sculpture;
   play.step(3);
   expect(play.ask("isHeld", ROLL)).toBe(true);
   play.leave(1);
@@ -95,7 +95,7 @@ test("the room sees every picture before one comes again, and never the same twi
   const play = new Play(2), seen: number[] = [];
   for (let i = 0; i < 40; i++) {
     Sculpture.begin({ game: 2, level: 1, seed: 1 } as never);
-    const { pictures } = play.round as InstanceType<typeof Sculpture>;
+    const { pictures } = play.round as Sculpture;
     expect(new Set(pictures).size).toBe(PICTURES);
     seen.push(...pictures);
     play.round!.destroy();

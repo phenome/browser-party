@@ -7,7 +7,7 @@ import type { Party } from "../src/sim/party.ts";
 import type { Player } from "../src/sim/player.ts";
 import type { Round } from "../src/sim/round.ts";
 import type { Stage } from "../src/view/stage.ts";
-import type { Sight } from "./pilots.ts";
+import { sightOf, type Sight } from "./pilots.ts";
 import type { Session, Simulation } from "@purrnet/cheetah";
 
 declare global {
@@ -17,6 +17,7 @@ declare global {
     /** Set by `Tab.open` for `disconnect`. */
     links: { close(): void }[];
     offline: boolean;
+    sightOf: typeof sightOf;
   }
 }
 
@@ -36,7 +37,7 @@ export interface Seen {
   room: string;
   /** By seat. `me` marks this page's. */
   players: { seat: number; me: boolean; vote: number; team: number; job: number; ready: boolean; x: number; y: number; left: boolean; right: boolean }[];
-  round: (Sight & { setbacks: number; done: boolean; held: number }) | null;
+  round: Sight | null;
 }
 
 export class Tab {
@@ -79,6 +80,7 @@ export class Tab {
         window.WebSocket = record(WebSocket);
         window.RTCPeerConnection = record(RTCPeerConnection);
       });
+      await page.addInitScript(`window.sightOf = ${sightOf}`);
       for (const script of before) if (script) await page.addInitScript(script);
       await page.goto(url);
       return tab;
@@ -118,16 +120,11 @@ export class Tab {
 
   see = (): Promise<Seen> => this.page.evaluate(phases => {
     const { sim, Session, Party, Player, Round } = window.game;
-    const round = [...sim.entities(Round)][0] as (Round & Record<string, any>) | undefined;
+    const round = [...sim.entities(Round)][0] as Round | undefined;
     return {
       phase: phases[Party.phase]!, left: Party.left, game: Party.game, lit: Party.lit, room: Session.room,
       players: [...sim.entities(Player)].map(({ seat, isOwner, vote, team, job, ready, x, y, left, right }) => ({ seat, me: isOwner, vote, team, job, ready, x, y, left, right })).sort((a, b) => a.seat - b.seat),
-      round: round ? {
-        seed: round.seed, level: round.level,
-        x: round.position.x, y: round.position.y, z: round.position.z, vx: round.velocity?.x ?? 0, vy: round.velocity?.y ?? 0,
-        progress: round.progress, angle: round.angle ?? 0, spin: round.spin ?? 0, yaw: round.yaw ?? 0, pitch: round.pitch ?? 0, roll: round.roll ?? 0,
-        ticks: round.ticks, setbacks: round.setbacks, done: round.done, held: round.held ?? 0,
-      } : null,
+      round: round ? window.sightOf(round) : null,
     };
   }, PHASES);
 

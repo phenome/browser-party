@@ -1,7 +1,8 @@
 // Plays a round in a browser as a person would: looks at it, and moves only real keys, fingers or the phone itself.
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Seen, Tab } from "./browser.ts";
-import { PILOTS } from "./pilots.ts";
+import { gameOf } from "../src/games/index.ts";
+import { PILOTS, type Pilot } from "./pilots.ts";
 
 export type With = "keys" | "tilt" | "touch";
 const LOOK_MS = 40;
@@ -15,41 +16,41 @@ const degrees = (amount: number) => Math.abs(amount) < 0.03 ? 0 : Math.sign(amou
 /** Plays until the round is over, or until `stop` says so. */
 export async function drive(tab: Tab, using: With, stop: (seen: Seen) => boolean = () => false, most = 100_000): Promise<Seen> {
   const end = performance.now() + most, { width, height } = tab.page.viewportSize()!;
-  let pilot: ReturnType<(typeof PILOTS)[number]> | undefined;
+  let pilot: Pilot | undefined;
   for (;;) {
     const seen = await tab.see(), me = seen.players.find(player => player.me);
     if (seen.phase !== "play" && pilot || stop(seen)) break;
     if (performance.now() > end) throw new Error(`The round didn't end in ${most / 1000} s: ${JSON.stringify(seen)}`);
-    if (seen.phase !== "play" || !seen.round || !me) { await sleep(LOOK_MS); continue; }
-    if (using === "tilt" && !pilot && seen.game !== 1) {
+    if (seen.phase !== "play" || !seen.round || !me?.job) { await sleep(LOOK_MS); continue; }
+    const game = gameOf(seen.game)!, held = game.controls.map(({ way }, control) => ({ way, control })).filter(({ control }) => has(me.job, control));
+    const buttons = held.filter(({ way }) => way === "press"), tilts = held.length > buttons.length;
+    if (using === "tilt" && !pilot && tilts) {
       // How the phone is held as the round starts is level, so nobody tilts before that.
       await tab.hold(HELD, 0);
       if (await tab.page.evaluate(() => window.game.hands.tilt.state) !== "on") { await sleep(LOOK_MS); continue; }
     }
-    pilot ??= PILOTS[seen.game]!(0.06);
-    const wish = (control: number) => has(me.job, control) ? pilot!(seen.round!, control) : 0;
-    const buttons = seen.game === 1 ? [0, 1].filter(control => has(me.job, control)) : [];
-    if (buttons.length) {
-      const pressed = buttons.filter(control => wish(control) > 0), alone = buttons.length > 1;
-      if (using === "keys") await tab.keys(...pressed.map(control => alone ? (control ? "ArrowRight" : "ArrowLeft") : "Space"));
-      else await tab.touch(...pressed.map(control => ({ id: control, x: width * (control ? 0.75 : 0.25), y: height * 0.55 })));
+    pilot ??= PILOTS[game.key](0.06);
+    const wish = (...ways: string[]) => held.filter(({ way }) => ways.includes(way)).reduce((sum, { control }) => sum + pilot!(seen.round!, control), 0);
+    const x = wish("sideways", "roll"), y = wish("forward"), pressed = buttons.filter(({ control }) => pilot!(seen.round!, control) > 0);
+    if (using === "keys") {
+      const keys: string[] = pressed.map(({ control }) => buttons.length > 1 ? (control ? "ArrowRight" : "ArrowLeft") : "Space");
+      if (Math.abs(x) > 0.25) keys.push(x > 0 ? "KeyD" : "ArrowLeft");
+      if (Math.abs(y) > 0.25) keys.push(y > 0 ? "ArrowUp" : "KeyS");
+      await tab.keys(...keys);
     } else {
-      const x = wish(0) + (seen.game === 2 ? wish(2) : 0), y = wish(1);
-      if (using === "tilt") await tab.hold(HELD - degrees(y), degrees(x) / Math.cos(HELD * Math.PI / 180));
-      else if (using === "touch") {
-        const from = { id: 1, x: width / 2, y: height * 0.55 }, pixels = (amount: number) => Math.abs(amount) < 0.03 ? 0 : Math.sign(amount) * (6 + 74 * Math.abs(amount));
+      if (using === "tilt" && tilts) await tab.hold(HELD - degrees(y), degrees(x) / Math.cos(HELD * Math.PI / 180));
+      const fingers = pressed.map(({ control }) => ({ id: 2 + control, x: width * (control ? 0.75 : 0.25), y: height * 0.55 }));
+      if (using === "touch" && tilts) {
+        // Someone with a button as well drags in the left half.
+        const from = { id: 1, x: width * (buttons.length ? 0.25 : 0.5), y: height * 0.55 }, pixels = (amount: number) => Math.abs(amount) < 0.03 ? 0 : Math.sign(amount) * (6 + 74 * Math.abs(amount));
         if (!tab.touching) await tab.touch(from);
-        await tab.touch({ ...from, x: from.x + pixels(x), y: from.y - pixels(y) });
-      } else {
-        const keys: string[] = [];
-        if (Math.abs(x) > 0.25) keys.push(x > 0 ? "KeyD" : "ArrowLeft");
-        if (Math.abs(y) > 0.25) keys.push(y > 0 ? "ArrowUp" : "KeyS");
-        await tab.keys(...keys);
+        fingers.unshift({ ...from, x: from.x + pixels(x), y: from.y - pixels(y) });
       }
+      await tab.touch(...fingers);
     }
     await sleep(LOOK_MS);
   }
   if (using === "keys") await tab.keys();
-  if (using === "touch" && tab.touching) await tab.touch();
+  if (tab.touching) await tab.touch();
   return tab.see();
 }

@@ -56,7 +56,8 @@ export class Jobs extends Simulated {
     return job > 0 && (job >> control) % 2 === 1;
   }
 
-  /** What a player gives a control they hold. Who holds several buttons has a half of the screen or a key for each. */
+  /** What a player gives a control they hold. Who holds several buttons has a half of the screen or
+   * a key for each. Who holds a button and a tilt presses both halves at once (src/hands.ts), so any control can be the button. */
   static push(job: i32, control: i32, way: i32, x: number, y: number, left: boolean, right: boolean): number {
     if (way === SIDEWAYS_WAY) return x;
     if (way === FORWARD_WAY) return y;

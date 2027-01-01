@@ -7,10 +7,13 @@ export const TICK = 1 / 60;
 let tick = 0;
 let sent: { type: unknown; data: object }[] = [];
 let objects: any[] = [];
+/** The methods that the match calls in every tick. */
+const simulated = new Set<unknown>();
 
 mock.module("@purrnet/cheetah", () => ({
   ...cheetah,
   Simulated: class {},
+  simulate: (method: unknown) => { simulated.add(method); },
   Match: {
     get tick() { return tick; },
     get deltaTime() { return TICK; },
@@ -21,11 +24,16 @@ mock.module("@purrnet/cheetah", () => ({
 const { Player } = await import("../../src/sim/player.ts");
 const { Party, Phase } = await import("../../src/sim/party.ts");
 const { Round, Begin, Happened, News } = await import("../../src/sim/round.ts");
-const { Marble } = await import("../../src/sim/marble.ts");
-const { Ship } = await import("../../src/sim/engines.ts");
-const { Sculpture } = await import("../../src/sim/shadow.ts");
+const { GAMES } = await import("../../src/games/index.ts");
 
-for (const kind of [Player, Round, Marble, Ship, Sculpture] as any[]) {
+/** Each game's class, its own methods for a tick, and what it remembers from round to round as it is in a new match. */
+const kinds = GAMES.map(game => {
+  const kind = game.round as any;
+  const ticks = Object.entries(Object.getOwnPropertyDescriptors(kind.prototype)).filter(([, { value }]) => simulated.has(value)).map(([name]) => name);
+  return { kind, ticks, fresh: structuredClone({ ...kind }) as object };
+});
+
+for (const kind of [Player, Round, ...kinds.map(({ kind }) => kind)] as any[]) {
   kind.findAll = () => objects.filter(o => o instanceof kind);
   kind.spawn = (fields: object) => {
     const made = new kind();
@@ -40,7 +48,7 @@ for (const kind of [Player, Round, Marble, Ship, Sculpture] as any[]) {
   };
 }
 
-export { Player, Party, Phase, Round, Marble, Ship, Sculpture, News };
+export { Player, Party, Phase, Round, News };
 export type Held = { x?: number; y?: number; left?: boolean; right?: boolean };
 type PlayerObject = InstanceType<typeof Player>;
 type Round = InstanceType<typeof Round>;
@@ -57,8 +65,10 @@ export class Play {
     objects = [];
     Player.seats = [];
     Object.assign(Party, { games: [], phase: Phase.Vote, left: 0, tied: [], lit: -1, hops: 0, game: -1, levels: [] });
-    Sculpture.unseen = [];
-    for (const game of [Marble, Ship, Sculpture]) game.offer();
+    for (const { kind, fresh } of kinds) {
+      Object.assign(kind, structuredClone(fresh));
+      kind.offer();
+    }
     for (let i = 0; i < players; i++) this.join();
   }
 
@@ -80,23 +90,19 @@ export class Play {
       for (const player of Player.findAll()) player.hold({ x: 0, y: 0, left: false, right: false, ...this.#hands.get(player) } as never);
       for (const round of Round.findAll()) round.clock();
       Party.run();
-      for (const round of Round.findAll()) {
-        if (round instanceof Marble) round.roll();
-        if (round instanceof Ship) round.fly();
-        if (round instanceof Sculpture) round.turn();
-      }
+      for (const { kind, ticks } of kinds) for (const round of kind.findAll()) for (const name of ticks) round[name]();
       const now = sent;
       sent = [];
       for (const { type, data } of now) {
         if (type === Happened) this.happened.push(data as never);
-        if (type === Begin) for (const game of [Marble, Ship, Sculpture]) game.begin(data as never);
+        if (type === Begin) for (const { kind } of kinds) kind.begin(data);
       }
     }
   }
 
   /** Votes a game in and waits for its round, in this level. */
   start(game: number, level = 1): this {
-    Party.levels = [level, level, level];
+    Party.levels = Array(Math.max(...Party.games) + 1).fill(level);
     for (const player of this.players) player.choose(game);
     while (Party.phase !== Phase.Play) this.step();
     this.step();

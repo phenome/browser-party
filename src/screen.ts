@@ -163,6 +163,9 @@ export class Cards {
   readonly #title = find("#title");
   readonly #clock = find("#clock");
   readonly #people = find("#people");
+  readonly #list = find("#cards");
+  readonly #more = find("#more");
+  #lit: number | undefined;
   readonly #cards: { game: Game; card: HTMLButtonElement; window: HTMLElement; hint: HTMLElement; votes: HTMLElement; again: HTMLElement; level: HTMLElement }[];
 
   constructor(games: readonly Game[], vote: (game: Game) => void) {
@@ -181,7 +184,10 @@ export class Cards {
       card.setAttribute("aria-keyshortcuts", String(i + 1));
       return { game, card, window, hint, votes, again, level };
     });
-    find("#cards").replaceChildren(...this.#cards.map(({ card }) => card));
+    this.#list.replaceChildren(...this.#cards.map(({ card }) => card));
+    const sizes = new ResizeObserver(() => requestAnimationFrame(() => this.#measure()));
+    for (const each of [this.#list, ...this.#list.children]) sizes.observe(each);
+    this.#list.addEventListener("scroll", () => this.#measure());
     window.addEventListener("keydown", e => {
       if (this.#root.hidden || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "INPUT") return;
       const at = this.#cards.findIndex(({ card }) => card === document.activeElement), number = Number(e.key);
@@ -191,6 +197,19 @@ export class Cards {
       else return;
       e.preventDefault();
     });
+  }
+
+  /** Lets the list scroll only where the cards don't fit, since that cuts off the glow around them, and shows where there are more. */
+  #measure(): void {
+    const first = this.#list.firstElementChild as HTMLElement, last = this.#list.lastElementChild as HTMLElement;
+    const { paddingTop, paddingBottom } = getComputedStyle(this.#list);
+    const room = this.#list.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
+    const scrolls = last.offsetTop + last.offsetHeight - first.offsetTop > room + 1;
+    this.#list.classList.toggle("scrolls", scrolls);
+    const below = scrolls && this.#list.scrollTop + this.#list.clientHeight < this.#list.scrollHeight - 8;
+    this.#list.classList.toggle("above", scrolls && this.#list.scrollTop > 8);
+    this.#list.classList.toggle("below", below);
+    this.#more.hidden = !below;
   }
 
   show(shown: VoteShown, hintOf: (game: Game) => string): void {
@@ -215,12 +234,19 @@ export class Cards {
       say(level, t.round.level(at));
       level.hidden = at === 1;
     }
+    if (lit === this.#lit) return;
+    this.#lit = lit;
+    // At once: the highlight hops on before a smooth movement would be over.
+    this.#cards.find(({ game }) => game.id === lit)?.card.scrollIntoView({ block: "nearest" });
   }
   hide(): void { this.#root.hidden = true; }
 
-  /** Where each card without a picture wants its game drawn. */
-  windows(): { game: Game; box: DOMRect }[] {
-    return this.#cards.filter(({ window }) => !window.firstElementChild).map(({ game, window }) => ({ game, box: window.getBoundingClientRect() }));
+  /** Where each card without a picture wants its game drawn, and the part of the page where that can be seen. */
+  windows(): { list: DOMRect; windows: { game: Game; box: DOMRect }[] } {
+    return {
+      list: this.#list.getBoundingClientRect(),
+      windows: this.#cards.filter(({ window }) => !window.firstElementChild).map(({ game, window }) => ({ game, box: window.getBoundingClientRect() })),
+    };
   }
 }
 
@@ -259,6 +285,7 @@ export class RoundScreen {
   readonly #result = find("#result");
   readonly #center = find<HTMLButtonElement>("#center");
   readonly #pad = find("#pad");
+  readonly #press = find("#press");
   readonly #allow = find<HTMLButtonElement>("#allow");
   readonly #changed = find("#changed");
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -367,12 +394,15 @@ export class RoundScreen {
     this.#allow.hidden = !ask;
     this.#center.hidden = !center;
   }
-  /** A place to drag, for a phone that can't tilt: what this player asks for, and which ways count. Dragging works everywhere. */
-  pad(shown: { x: number; y: number; ways: readonly Way[] } | undefined): void {
+  /** A place to drag, for a phone that can't tilt: what this player asks for, and which ways count. Dragging works everywhere,
+   * but for someone with a button as well: they drag in the left half, and the right one is the button. */
+  pad(shown: { x: number; y: number; pressed: boolean; ways: readonly Way[] } | undefined): void {
     this.#pad.hidden = !shown;
+    this.#press.hidden = !shown?.ways.includes("press");
     if (!shown) return;
-    const { x, y, ways } = shown;
-    this.#pad.classList.toggle("across", ways.some(way => way !== "forward"));
+    const { x, y, pressed, ways } = shown;
+    this.#press.classList.toggle("pressed", pressed);
+    this.#pad.classList.toggle("across", ways.some(way => way === "sideways" || way === "roll"));
     this.#pad.classList.toggle("along", ways.includes("forward"));
     this.#pad.style.setProperty("--x", x.toFixed(2));
     this.#pad.style.setProperty("--y", y.toFixed(2));

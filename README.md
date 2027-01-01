@@ -45,8 +45,12 @@ A game is three files and a line:
 
 1. `src/sim/<game>.ts`: its rules. A class under `Round` with a number of its own, which says which controls each team holds and moves the one object everybody shares. It makes its map from the level and the seed it begins with, by `src/sim/dice.ts`, so that the page can make the same one. A game without a map, such as Shadow Match, needs no seed.
 2. `src/games/<game>.ts`: its controls and its picture, which every page needs from the start. Its name and all its other words are in `src/words/`, once for each language.
+
+   Each control is a tilt (`sideways`, `forward` or `roll`) or a button (`press`), and a game can have one of each. Someone alone holds the first two, and the page finds the keys, halves of the screen and hints for them. A game of two buttons also says in `each` what they are for.
 3. `src/games/<game>-view.ts`: its models, and how a round is drawn. A page loads it when somebody votes for the game, so import it only there.
 4. The line in `src/games/index.ts`.
+
+The tests find a game by that line. They ask for one thing more: a scripted player in `tests/pilots.ts`, which sees all the numbers, lists of numbers and vectors of the round.
 
 The picture on its card is in `src/art/`, 768 by 512. Without one, or if it doesn't load, the card shows the game itself.
 
@@ -58,7 +62,7 @@ While the game runs on the dev server, each page reports to it, and the server w
 
 - **Page:** opened (browser and system family, screen size, pixel ratio, touch, graphics card), hidden, visible and closed.
 - **Room:** opened, joined, failed, lost and joined again, with Cheetah's reason, and the players this page saw join and leave.
-- **Games:** votes, the winner and whether a tie was broken, the start of a round and its level, who has which job, falls and crashes, the time at the end, or how many asked to go back. Also what each player holds the game with, and why a phone can't tilt.
+- **Games:** votes, the winner and whether a tie was broken, the start of a round and its level, who has which job, what set the players back, the time at the end, or how many asked to go back. Also what each player holds the game with, and why a phone can't tilt.
 - **Errors:** uncaught ones, and the one that stopped the game.
 - **Dev server:** lost and reached again. A page keeps its events meanwhile and sends them later with their original times, so a dropped tunnel reads "lost the dev server" and a closed page reads "page closed". Vite loads the page again once the server is back, and the log says which page it was before. A page that is closed while the server is gone can't say so: it is listed as "never said it closed".
 - **Every 5 seconds in a room:** frames per second and the worst frame, the round trip to the relay, and how often and how far the match moved the ball, the ship or the blocks from where the page had guessed them. Cheetah doesn't count that, so `devlog/corrections.ts` measures it. Corrections that run together count as one.
